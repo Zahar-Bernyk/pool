@@ -1,0 +1,216 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { actionLabel, addDays, hotelNames, monthValid, moveMonth, normalizeChange, sharingLabel, todayKyiv, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
+import css from './ops.module.css';
+
+export function OpsLogin({configured,staffSignedIn}:{configured:boolean;staffSignedIn:boolean}) {
+  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[pin,setPin]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [signedIn,setSignedIn]=useState(staffSignedIn);
+  async function signIn(e:FormEvent) {
+    e.preventDefault();setBusy(true);setError('');
+    try {
+      const sb=createClient();
+      if(!signedIn) {
+        const {error}=await sb.auth.signInWithPassword({email:email.trim().includes('@')?email.trim():`${email.trim()}@pidgoretskyymaietok.com`,password});
+        if(error){setError('Не вдалося увійти. Перевірте логін і пароль.');return;}
+        setSignedIn(true);setPassword('');
+      }
+      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',pin})});
+      if(!res.ok){
+        if(res.status===401){await sb.auth.signOut();setSignedIn(false);}
+        setError((await res.json()).error||'Не вдалося перевірити PIN.');setPin('');return;
+      }
+      window.location.reload();
+    } catch {setError('Не вдалося з’єднатися. Спробуйте ще раз.');}
+    finally{setBusy(false);}
+  }
+  return <main className={`${css.shell} ${css.login}`}>
+    <section className={css.loginCard}>
+      <p className={css.eyebrow}>Підгорецький Маєток</p><h1>Шахматка готелів</h1>
+      <p className={css.muted}>{signedIn?'Введіть PIN для доступу до шахматки.':'Для входу потрібні обліковий запис співробітника та PIN.'}</p>
+      <form className={css.form} onSubmit={signIn}>
+        {!signedIn&&configured&&<>
+          <label>Логін або email<input value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" /></label>
+          <label>Пароль співробітника<input value={password} onChange={e=>setPassword(e.target.value)} required type="password" autoComplete="current-password" /></label>
+        </>}
+        <label>PIN шахматки<input value={pin} onChange={e=>setPin(e.target.value)} required type="password" inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="off" disabled={!configured||busy} /></label>
+        {!configured&&<p className={css.info} role="status">Вхід за PIN ще не налаштовано.</p>}
+        {error&&<p role="alert" className={css.error}>{error}</p>}
+        <button className={css.primary} disabled={busy||!configured}>{busy?'Входимо…':'Увійти'}</button>
+      </form>
+    </section>
+  </main>;
+}
+
+const dateLabel=(date:string)=>date.split('-').reverse().join('.');
+const calendarLabel=(month:string)=>new Intl.DateTimeFormat('uk-UA',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
+const dowFmt=new Intl.DateTimeFormat('uk-UA',{weekday:'short',timeZone:'UTC'});
+type Selection={room:number;date:string};
+type Draft={change:Change; id:string; hotel:Hotel};
+type Message={text:string;side:'you'|'ai'};
+
+export function OpsBoard({email}:{email:string}) {
+  const today=todayKyiv();
+  const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
+  const [data,setData]=useState<Calendar|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
+  const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
+  const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
+  const [editingGuests,setEditingGuests]=useState('');
+  const dialog=useRef<HTMLDialogElement>(null), epoch=useRef(0);
+
+  useEffect(()=>{
+    const c=new AbortController();setData(null);setError('');
+    fetch(`/api/ops?hotel=${hotel}&month=${month}`,{signal:c.signal,cache:'no-store'}).then(async r=>{
+      const j=await r.json();if(!r.ok)throw new Error(j.error);if(!c.signal.aborted)setData(j);
+    }).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Не вдалося завантажити шахматку.');});
+    return()=>c.abort();
+  },[hotel,month,reload]);
+
+  useEffect(()=>{
+    if((selected||draft) && !dialog.current?.open) dialog.current?.showModal();
+    if(!selected&&!draft && dialog.current?.open) dialog.current?.close();
+  },[selected,draft]);
+
+  const roomDate=selected||{room:data?.rooms[0]?.number||0,date:today.startsWith(month)?today:`${month}-01`};
+  const days:string[]=[];
+  for(let d=`${month}-01`;d<`${moveMonth(month,1)}-01`;d=addDays(d,1)) days.push(d);
+  const at=(room:number,date:string)=>data?.entries.filter(e=>e.room===room&&e.check_in<=date&&e.check_out>date)||[];
+  const setFrom=(change:Change)=>{
+    setDraft({change,id:crypto.randomUUID(),hotel});setEditingGuests((change.guests||[]).join('\n'));setFormError('');
+  };
+  const start=(action:'book'|'close'|'open')=>setFrom({action,room:roomDate.room,check_in:roomDate.date,check_out:addDays(roomDate.date,1),guests:[],sharing:'private',note:''});
+  const edit=(entry:Entry)=>setFrom({action:'edit',id:entry.id,version:entry.version,room:entry.room,check_in:entry.check_in,check_out:entry.check_out,guests:entry.guests,sharing:entry.sharing,note:entry.note});
+  const clear=()=>{setSelected(null);setDraft(null);setFormError('');};
+  const changeMonth=(v:string)=>{if(monthValid(v)){epoch.current++;setMonth(v);setNotice('');clear();}};
+  const changeHotel=(v:Hotel)=>{if(v!==hotel){epoch.current++;setHotel(v);setNotice('');setMessages([]);setPrompt('');clear();}};
+  const patch=(v:Partial<Change>)=>setDraft(cur=>cur?{...cur,change:{...cur.change,...v},id:crypto.randomUUID()}:cur);
+
+  async function save(e:FormEvent) {
+    e.preventDefault();if(!draft||saving)return;
+    const check=normalizeChange({...draft.change,guests:editingGuests.split(/\n+/).map(s=>s.trim()).filter(Boolean)});
+    if(!check){setFormError('Перевірте номер, дати й список гостей. Дата виїзду має бути після заїзду.');return;}
+    setSaving(true);setFormError('');
+    try {
+      const r=await fetch('/api/ops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel:draft.hotel,requestId:draft.id,change:check})});
+      const j=await r.json();if(!r.ok)throw new Error(j.error);
+      clear();setNotice('Зміну збережено.');
+      if(check.check_in&&check.check_in.slice(0,7)!==month) setMonth(check.check_in.slice(0,7));
+      setReload(v=>v+1);
+    } catch(e){setFormError(e instanceof Error?e.message:'Не вдалося зберегти зміну.');}
+    finally{setSaving(false);}
+  }
+
+  async function ask(e:FormEvent) {
+    e.preventDefault();const q=prompt.trim();if(!q||aiBusy)return;
+    const previous=[...messages].reverse().find(m=>m.side==='you')?.text;
+    const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:q,side:'you'}]);
+    try{
+      const r=await fetch('/api/ops/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,prompt:q,previous})});
+      const j=await r.json();if(!r.ok)throw new Error(j.error);
+      if(stamp!==epoch.current)return;
+      setMessages(old=>[...old,{text:j.message,side:'ai'}]);
+      if(j.proposal){setSelected(null);setFrom(j.proposal);}
+    }catch(e){if(stamp===epoch.current)setMessages(old=>[...old,{text:e instanceof Error?e.message:'Не вдалося отримати відповідь.',side:'ai'}]);}
+    finally {setAiBusy(false);}
+  }
+
+  return <main className={css.shell}>
+    <header className={css.top}>
+      <div><p className={css.eyebrow}>Підгорецький Маєток</p><h1>Шахматка готелів</h1></div>
+      <div className={css.account}><span>{email}</span><button className={css.ghost} onClick={async()=>{await Promise.allSettled([createClient().auth.signOut(),fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})})]);window.location.reload();}}>Вийти</button></div>
+    </header>
+
+    <div className={css.toolbar}>
+      <nav className={css.tabs} aria-label="Готелі">
+        {(['manor','opal'] as const).map(h=><button key={h} onClick={()=>changeHotel(h)} aria-pressed={h===hotel}>{hotelNames[h]}</button>)}
+      </nav>
+      <div className={css.actions}>
+        <button className={css.secondary} onClick={()=>setAiOpen(s=>!s)} aria-expanded={aiOpen}>✦ AI-чат</button>
+        <button className={css.primary} disabled={!data} onClick={()=>{setSelected(null);start('book');}}>+ Бронювання</button>
+      </div>
+    </div>
+
+    <div className={`${css.workspace} ${aiOpen?css.withAi:''}`}>
+      <section className={css.board} aria-label="Місячна шахматка">
+        <div className={css.boardHeader}>
+          <div><p className={css.eyebrow}>Календар</p><h2>{calendarLabel(month)}</h2></div>
+          <div className={css.month}>
+            <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
+            <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
+            <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
+            <button className={css.ghost} onClick={()=>changeMonth(today.slice(0,7))}>Сьогодні</button>
+          </div>
+        </div>
+        <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Зайнято</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>День виїзду не займає ніч.</span></div>
+        {notice&&<p className={css.ok} role="status">{notice}</p>}
+        {error?<div className={css.feedback}><p role="alert">{error}</p><button className={css.secondary} onClick={()=>setReload(v=>v+1)}>Оновити</button></div>:!data?<p className={css.feedback} role="status">Завантажуємо шахматку…</p>:
+        <div className={css.scroll} tabIndex={0} aria-label="Таблиця бронювань, гортайте горизонтально">
+          <table className={css.grid}>
+            <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
+              const dow=new Date(d+'T00:00:00Z').getUTCDay();
+              return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
+            })}</tr></thead>
+            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.number}</strong><small>{r.description} · до {r.capacity}</small></th>{days.map(d=>{
+              const items=at(r.number,d),closed=items.some(i=>i.kind==='closed'), occupied=items.some(i=>i.kind==='booking');
+              const names=items.flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
+              return <td key={d}><button className={`${css.day} ${closed?css.closed:occupied?css.booked:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`Номер ${r.number}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
+                {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):<span className={css.empty}>+</span>}
+              </button></td>;
+            })}</tr>)}</tbody>
+          </table>
+        </div>}
+      </section>
+
+      {aiOpen&&<aside className={css.ai} aria-label="AI-чат">
+        <div className={css.aiHeader}><div><p className={css.eyebrow}>Шахматка</p><h2>AI-чат</h2></div><button className={css.ghost} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
+        <p className={css.muted}>Запитайте про вільні номери або опишіть зміну. Перед збереженням ви побачите її деталі.</p>
+        {!data?.aiEnabled&&<p className={css.info}>AI ще не підключено. Календар і ручне редагування доступні.</p>}
+        <div className={css.messages} aria-live="polite">
+          {messages.length===0&&<button className={css.example} onClick={()=>setPrompt('Які номери вільні з 13 по 19 число цього місяця?')}>Які номери вільні з 13 по 19 число?</button>}
+          {messages.map((m,i)=><p key={i} className={m.side==='you'?css.you:css.answer}>{m.text}</p>)}
+          {aiBusy&&<p className={css.muted}>Готую відповідь…</p>}
+        </div>
+        <form className={css.form} onSubmit={ask}>
+          <label>Повідомлення<textarea value={prompt} maxLength={1500} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Перенеси бронювання…"/></label>
+          <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||!prompt.trim()}>Надіслати</button>
+        </form>
+      </aside>}
+    </div>
+
+    <dialog ref={dialog} className={css.dialog} onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
+      <div className={css.dialogBody}>
+        <div className={css.aiHeader}><h2>{draft?actionLabel[draft.change.action]:selected?`№${selected.room} · ${dateLabel(selected.date)}`:''}</h2><button className={css.ghost} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
+        {draft?<form className={css.form} onSubmit={save}>
+          {draft.change.action==='cancel'?<p>Звільнити дати цього бронювання? Запис про скасування залишиться в журналі.</p>:<>
+            <label>Номер<select value={draft.change.room||''} onChange={e=>patch({room:Number(e.target.value)})} required>
+              <option value="" disabled>Оберіть номер</option>{data?.rooms.map(r=><option key={r.number} value={r.number}>№{r.number} · {r.description}</option>)}
+            </select></label>
+            <div className={css.fields}>
+              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Заїзд':'З'}<input type="date" value={draft.change.check_in||''} onChange={e=>patch({check_in:e.target.value})} required /></label>
+              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Виїзд':'До (не включно)'}<input type="date" value={draft.change.check_out||''} onChange={e=>patch({check_out:e.target.value})} required /></label>
+            </div>
+            {(draft.change.action==='book'||draft.change.action==='edit')&&<>
+              <label>Гості, по одному на рядок<textarea value={editingGuests} rows={3} onChange={e=>{setEditingGuests(e.target.value);patch({});}} required /></label>
+              <label>Підселення<select value={draft.change.sharing||'private'} onChange={e=>patch({sharing:e.target.value as Sharing})}>{Object.entries(sharingLabel).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+              <label className={css.checkbox}><input type="checkbox" checked={!!draft.change.reopen} onChange={e=>patch({reopen:e.target.checked})}/> Відкрити внутрішнє закриття лише на ці ночі</label>
+            </>}
+            {draft.change.action!=='open'&&<label>Примітка<textarea maxLength={1000} value={draft.change.note||''} onChange={e=>patch({note:e.target.value})} rows={2}/></label>}
+          </>}
+          {formError&&<p className={css.error} role="alert">{formError}</p>}
+          <div className={css.actions}><button type="button" className={css.secondary} disabled={saving} onClick={()=>setDraft(null)}>Назад</button><button className={css.primary} disabled={saving}>{saving?'Зберігаємо…':'Підтвердити'}</button></div>
+        </form>:selected&&<>
+          {at(selected.room,selected.date).length===0&&<p className={css.muted}>Номер вільний на цю ніч.</p>}
+          {at(selected.room,selected.date).map(e=><div key={e.id} className={css.entry}>
+            <strong>{e.kind==='closed'?'Закрито':e.guests.join(' + ')}</strong><span>{dateLabel(e.check_in)} – {dateLabel(e.check_out)}</span>
+            {e.note&&<p>{e.note}</p>}
+            {!e.origin&&e.kind==='booking'&&<div className={css.actions}><button className={css.secondary} onClick={()=>edit(e)}>Редагувати</button><button className={css.ghost} onClick={()=>setFrom({action:'cancel',id:e.id,version:e.version})}>Скасувати</button></div>}
+            {!e.origin&&e.kind==='closed'&&<button className={css.secondary} onClick={()=>start('open')}>Відкрити дати</button>}
+          </div>)}
+          <div className={css.actions}><button className={css.primary} onClick={()=>start('book')}>Додати бронювання</button><button className={css.secondary} onClick={()=>start('close')}>Закрити дати</button></div>
+        </>}
+      </div>
+    </dialog>
+  </main>;
+}

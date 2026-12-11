@@ -69,7 +69,7 @@ export async function expireStaleRoomHolds(): Promise<void> {
 /** Які кімнати зайняті на діапазон [checkIn, checkOut) — активні бронювання. */
 async function takenRooms(checkIn: string, checkOut: string): Promise<Set<number>> {
   const supabase = createAdminClient();
-  const [{ data }, { data: closures }] = await Promise.all([
+  const [{ data }, { data: closures }, { data: ops }] = await Promise.all([
     supabase
       .from('room_bookings')
       .select('room')
@@ -82,10 +82,15 @@ async function takenRooms(checkIn: string, checkOut: string): Promise<Set<number
       .select('room, start_date, end_date, weekdays')
       .lt('start_date', checkOut)
       .gte('end_date', checkIn),
+    // The staff room board uses the same Manor inventory. The database trigger
+    // performs the authoritative, atomic check even if this preliminary read fails.
+    supabase.from('ops_entries').select('room').eq('hotel','manor').eq('status','active')
+      .lt('check_in',checkOut).gt('check_out',checkIn),
   ]);
 
   const s = new Set<number>();
   (data || []).forEach((r: { room: number }) => s.add(r.room));
+  (ops || []).forEach((r: { room: number }) => s.add(r.room));
 
   // Дні проживання [checkIn, checkOut) як набір днів тижня (0=нд … 6=сб).
   const stayDows = new Set<number>();
