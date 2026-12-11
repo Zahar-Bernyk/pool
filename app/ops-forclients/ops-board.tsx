@@ -1,26 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { createClient } from '@/lib/supabase/client';
 import { actionLabel, addDays, hotelNames, monthValid, moveMonth, normalizeChange, sharingLabel, todayKyiv, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
 import css from './ops.module.css';
 
-export function OpsLogin({configured,staffSignedIn}:{configured:boolean;staffSignedIn:boolean}) {
-  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[pin,setPin]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [signedIn,setSignedIn]=useState(staffSignedIn);
+export function OpsLogin({configured}:{configured:boolean}) {
+  const [firstName,setFirstName]=useState(''),[lastName,setLastName]=useState(''),[pin,setPin]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   async function signIn(e:FormEvent) {
-    e.preventDefault();setBusy(true);setError('');
+    e.preventDefault();if(busy||!configured)return;setBusy(true);setError('');
     try {
-      const sb=createClient();
-      if(!signedIn) {
-        const {error}=await sb.auth.signInWithPassword({email:email.trim().includes('@')?email.trim():`${email.trim()}@pidgoretskyymaietok.com`,password});
-        if(error){setError('Не вдалося увійти. Перевірте логін і пароль.');return;}
-        setSignedIn(true);setPassword('');
-      }
-      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',pin})});
+      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',firstName,lastName,pin})});
       if(!res.ok){
-        if(res.status===401){await sb.auth.signOut();setSignedIn(false);}
-        setError((await res.json()).error||'Не вдалося перевірити PIN.');setPin('');return;
+        setError((await res.json()).error||'Не вдалося увійти.');setPin('');return;
       }
       window.location.reload();
     } catch {setError('Не вдалося з’єднатися. Спробуйте ще раз.');}
@@ -29,12 +20,12 @@ export function OpsLogin({configured,staffSignedIn}:{configured:boolean;staffSig
   return <main className={`${css.shell} ${css.login}`}>
     <section className={css.loginCard}>
       <p className={css.eyebrow}>Підгорецький Маєток</p><h1>Шахматка готелів</h1>
-      <p className={css.muted}>{signedIn?'Введіть PIN для доступу до шахматки.':'Для входу потрібні обліковий запис співробітника та PIN.'}</p>
+      <p className={css.muted}>Введіть своє ім’я, прізвище та PIN. Ім’я і прізвище зберігаються в журналі входів.</p>
       <form className={css.form} onSubmit={signIn}>
-        {!signedIn&&configured&&<>
-          <label>Логін або email<input value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" /></label>
-          <label>Пароль співробітника<input value={password} onChange={e=>setPassword(e.target.value)} required type="password" autoComplete="current-password" /></label>
-        </>}
+        <div className={css.fields}>
+          <label>Ім’я<input value={firstName} onChange={e=>setFirstName(e.target.value)} required autoComplete="given-name" maxLength={60} disabled={!configured||busy} /></label>
+          <label>Прізвище<input value={lastName} onChange={e=>setLastName(e.target.value)} required autoComplete="family-name" maxLength={60} disabled={!configured||busy} /></label>
+        </div>
         <label>PIN шахматки<input value={pin} onChange={e=>setPin(e.target.value)} required type="password" inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="off" disabled={!configured||busy} /></label>
         {!configured&&<p className={css.info} role="status">Вхід за PIN ще не налаштовано.</p>}
         {error&&<p role="alert" className={css.error}>{error}</p>}
@@ -51,13 +42,14 @@ type Selection={room:number;date:string};
 type Draft={change:Change; id:string; hotel:Hotel};
 type Message={text:string;side:'you'|'ai'};
 
-export function OpsBoard({email}:{email:string}) {
+export function OpsBoard({displayName}:{displayName:string}) {
   const today=todayKyiv();
   const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
   const [data,setData]=useState<Calendar|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
   const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
   const [editingGuests,setEditingGuests]=useState('');
+  const [signingOut,setSigningOut]=useState(false),[signOutError,setSignOutError]=useState('');
   const dialog=useRef<HTMLDialogElement>(null), epoch=useRef(0);
 
   useEffect(()=>{
@@ -116,11 +108,22 @@ export function OpsBoard({email}:{email:string}) {
     finally {setAiBusy(false);}
   }
 
+  async function signOut() {
+    if(signingOut)return;
+    setSigningOut(true);setSignOutError('');
+    try {
+      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})});
+      if(!res.ok)throw new Error('Не вдалося завершити сеанс.');
+      window.location.reload();
+    }catch{setSignOutError('Не вдалося вийти. Спробуйте ще раз.');setSigningOut(false);}
+  }
+
   return <main className={css.shell}>
     <header className={css.top}>
       <div><p className={css.eyebrow}>Підгорецький Маєток</p><h1>Шахматка готелів</h1></div>
-      <div className={css.account}><span>{email}</span><button className={css.ghost} onClick={async()=>{await Promise.allSettled([createClient().auth.signOut(),fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})})]);window.location.reload();}}>Вийти</button></div>
+      <div className={css.account}><span>{displayName}</span><button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button></div>
     </header>
+    {signOutError&&<p className={css.error} role="alert">{signOutError}</p>}
 
     <div className={css.toolbar}>
       <nav className={css.tabs} aria-label="Готелі">

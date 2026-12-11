@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 export const dynamic='force-dynamic';
 
 export async function GET(req:Request) {
-  if(!await getOpsUser()) return opsJson({error:'Увійдіть з обліковим записом оператора.'},401);
+  if(!await getOpsUser()) return opsJson({error:'Увійдіть у шахматку.'},401);
   const params=new URL(req.url).searchParams;
   const hotel=params.get('hotel'),month=params.get('month');
   if(!isHotel(hotel)||!monthValid(month)) return opsJson({error:'Некоректний готель або місяць.'},400);
@@ -15,7 +15,7 @@ export async function GET(req:Request) {
 
 export async function POST(req:Request) {
   const user=await getOpsUser();
-  if(!user) return opsJson({error:'Увійдіть з обліковим записом оператора.'},401);
+  if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
   const body=await opsInput(req);
   if(!body||!isHotel(body.hotel)||typeof body.requestId!=='string'||!uuidPattern.test(body.requestId)) return opsJson({error:'Некоректний запит.'},400);
   const change=normalizeChange(body.change);

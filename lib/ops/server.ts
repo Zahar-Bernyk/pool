@@ -1,22 +1,16 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { addDays, moveMonth, type Calendar, type Entry, type Hotel } from './types';
-import { hasOpsPin, opsHostAllowed, opsPinConfigured } from './pin';
+import { getOpsSession, opsHostAllowed } from './pin';
 
-export async function getOpsStaff() {
+export async function getOpsUser():Promise<{id:string;displayName:string}|null> {
   if(!opsHostAllowed()) return null;
-  const emails = (process.env.OPS_ADMIN_EMAILS || process.env.ADMIN_EMAILS || '').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean);
-  if (!emails.length) return null;
-  const {data:{user}} = await createClient().auth.getUser();
-  if(!user?.email || !emails.includes(user.email.toLowerCase())) return null;
-  return user;
-}
-export async function getOpsUser() {
-  if(!opsPinConfigured()) return null;
-  const user=await getOpsStaff();
-  return user&&hasOpsPin(user.id)?user:null;
+  const session=getOpsSession();
+  if(!session) return null;
+  const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name')
+    .eq('id',session).is('revoked_at',null).maybeSingle();
+  return !error&&data?{id:data.actor,displayName:data.display_name}:null;
 }
 export function opsJson(data: unknown,status=200) {
   return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});
