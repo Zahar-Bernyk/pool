@@ -2,10 +2,11 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getOpsUser } from '@/lib/ops/server';
 import { opsHostAllowed, opsPinConfigured } from '@/lib/ops/pin';
+import { bookingBoardTitle } from '@/lib/ops/types';
 import { OpsBoard, OpsLogin } from './ops-board';
 
 export const dynamic='force-dynamic';
-export const metadata:Metadata={title:'Шахматка готелів | Підгорецький Маєток',robots:{index:false,follow:false}};
+export const metadata:Metadata={title:`${bookingBoardTitle} | Підгорецький Маєток`,robots:{index:false,follow:false}};
 
 export default async function Page() {
   if(!opsHostAllowed()) notFound();

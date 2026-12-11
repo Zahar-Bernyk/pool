@@ -114,7 +114,9 @@
 .aiHeader { align-items: center; }
 .aiHeader h2 { font-size: 26px; }
 .chatTitle { gap: 9px; }
-.spark { display: inline-grid; flex: 0 0 auto; width: 31px; height: 31px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); font-size: 19px; line-height: 1; }
+.spark { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); }
+.sparkIcon { display: block; flex: 0 0 auto; width: 14px; height: 14px; }
+.spark .sparkIcon { width: 16px; height: 16px; }
 .messages { display: flex; flex-direction: column; gap: 9px; min-height: 90px; max-height: min(43dvh, 360px); overflow: auto; padding: 2px; }
 .you, .answer, .example { padding: 10px 12px; border: 1px solid transparent; border-radius: 10px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .you { align-self: flex-end; max-width: 90%; background: var(--ink); color: #fff; }
@@ -149,7 +151,7 @@
 }
 .tipHeader { justify-content: flex-start; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 690; }
 .tipHeader .iconButton { margin-left: auto; }
-.tipHeader .spark { width: 27px; height: 27px; border-radius: 8px; font-size: 17px; }
+.tipHeader .spark { width: 28px; height: 28px; border-radius: 8px; }
 .tip strong { font-size: 15px; font-weight: 680; letter-spacing: -.02em; }
 .tip p { color: var(--muted); font-size: 12px; }
 .tip > button { justify-self: start; min-height: 32px; font-size: 12px; }
