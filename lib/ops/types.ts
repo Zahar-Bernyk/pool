@@ -1,4 +1,6 @@
 export type Hotel = 'manor' | 'opal';
+export type OpsRole = 'viewer' | 'editor';
+export const isOpsRole = (v:unknown):v is OpsRole => v==='viewer' || v==='editor';
 export type Sharing = 'private' | 'women' | 'men';
 export type Action = 'book' | 'edit' | 'cancel' | 'close' | 'open';
 export type Room = { hotel: Hotel; number: number; description: string; capacity: number };
