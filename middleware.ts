@@ -2,6 +2,15 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 export async function middleware(request: NextRequest) {
+  const hostname = request.headers.get('host')?.split(':')[0].toLowerCase();
+  if (request.nextUrl.pathname === '/') {
+    if (hostname === 'ops-forclients.pidgoretskyymaietok.com') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/ops-forclients';
+      return NextResponse.rewrite(url);
+    }
+    return NextResponse.next();
+  }
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -69,5 +78,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/admin-restaurant/:path*'],
+  matcher: ['/', '/admin/:path*', '/admin-restaurant/:path*'],
 };
