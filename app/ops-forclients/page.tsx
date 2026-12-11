@@ -11,5 +11,5 @@ export default async function Page() {
   if(!opsHostAllowed()) notFound();
   const configured=opsPinConfigured();
   const user=configured?await getOpsUser():null;
-  return user?<OpsBoard displayName={user.displayName}/>:<OpsLogin configured={configured}/>;
+  return user?<OpsBoard displayName={user.displayName} canEdit={user.role==='editor'}/>:<OpsLogin configured={configured}/>;
 }

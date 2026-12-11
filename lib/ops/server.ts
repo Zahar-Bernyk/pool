@@ -1,16 +1,16 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { addDays, moveMonth, type Calendar, type Entry, type Hotel } from './types';
+import { addDays, isOpsRole, moveMonth, type Calendar, type Entry, type Hotel, type OpsRole } from './types';
 import { getOpsSession, opsHostAllowed } from './pin';
 
-export async function getOpsUser():Promise<{id:string;displayName:string}|null> {
+export async function getOpsUser():Promise<{id:string;displayName:string;role:OpsRole}|null> {
   if(!opsHostAllowed()) return null;
   const session=getOpsSession();
   if(!session) return null;
-  const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name')
+  const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name,access_role')
     .eq('id',session).is('revoked_at',null).maybeSingle();
-  return !error&&data?{id:data.actor,displayName:data.display_name}:null;
+  return !error&&data&&isOpsRole(data.access_role)?{id:data.actor,displayName:data.display_name,role:data.access_role}:null;
 }
 export function opsJson(data: unknown,status=200) {
   return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});

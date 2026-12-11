@@ -27,8 +27,8 @@ export async function POST(req:Request) {
   const unavailable=()=>opsJson({error:'Тимчасово не вдалося перевірити PIN. Спробуйте пізніше.'},503);
   if(!keys) return unavailable();
   const session=randomUUID();
-  const {data,error}=await createAdminClient().rpc('ops_shared_pin_attempt',{
-    p_client:keys.client,p_budget:keys.global,p_pin_ok:matchOpsPin(body.pin),
+  const {data,error}=await createAdminClient().rpc('ops_role_pin_attempt',{
+    p_client:keys.client,p_budget:keys.global,p_role:matchOpsPin(body.pin),
     p_session:session,p_actor:opsActorId(name),p_name:name,
   });
   if(error) return unavailable();

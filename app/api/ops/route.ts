@@ -5,17 +5,22 @@ import { createAdminClient } from '@/lib/supabase/admin';
 export const dynamic='force-dynamic';
 
 export async function GET(req:Request) {
-  if(!await getOpsUser()) return opsJson({error:'Увійдіть у шахматку.'},401);
+  const user=await getOpsUser();
+  if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
   const params=new URL(req.url).searchParams;
   const hotel=params.get('hotel'),month=params.get('month');
   if(!isHotel(hotel)||!monthValid(month)) return opsJson({error:'Некоректний готель або місяць.'},400);
-  try {return opsJson(await loadCalendar(hotel,month));}
+  try {
+    const calendar=await loadCalendar(hotel,month);
+    return opsJson({...calendar,aiEnabled:user.role==='editor'&&calendar.aiEnabled});
+  }
   catch {return opsJson({error:'Не вдалося завантажити календар із бази.'},503);}
 }
 
 export async function POST(req:Request) {
   const user=await getOpsUser();
   if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
+  if(user.role!=='editor') return opsJson({error:'Цей сеанс дозволяє лише перегляд шахматки.'},403);
   const body=await opsInput(req);
   if(!body||!isHotel(body.hotel)||typeof body.requestId!=='string'||!uuidPattern.test(body.requestId)) return opsJson({error:'Некоректний запит.'},400);
   const change=normalizeChange(body.change);

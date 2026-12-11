@@ -20,6 +20,7 @@ const escapePattern=(a:string)=>a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export async function POST(req:Request) {
   const user=await getOpsUser();
   if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
+  if(user.role!=='editor') return opsJson({error:'AI-чат доступний лише в режимі редагування.'},403);
   const body=await opsInput(req,8192);
   if(!body||typeof body.prompt!=='string'||body.prompt.trim().length<2||body.prompt.length>1500||!isHotel(body.hotel)||!monthValid(body.month)) return opsJson({error:'Вкажіть запит, готель і місяць.'},400);
   const key=process.env.OPENAI_API_KEY;

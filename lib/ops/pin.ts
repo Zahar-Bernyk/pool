@@ -2,7 +2,7 @@ import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { cookies, headers } from 'next/headers';
-import { uuidPattern } from './types';
+import { uuidPattern, type OpsRole } from './types';
 
 export const opsHost='ops-forclients.pidgoretskyymaietok.com';
 export const pinCookie=process.env.NODE_ENV==='production'?'__Host-ops-staff':'ops-staff';
@@ -10,10 +10,12 @@ export const pinLifetime=8*60*60;
 export const pinCookieOptions={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict' as const,path:'/'};
 
 function configuration() {
-  const pin=process.env.OPS_ACCESS_PIN;
+  const viewer=process.env.OPS_ACCESS_PIN;
+  const editorValue=process.env.OPS_EDITOR_PIN;
   const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if(!pin||!/^\d{4,12}$/.test(pin)||!key||key.length<32) return null;
-  return {pin,identityKey:key,key:createHmac('sha256',key).update(`hotel-ops:pin:v2:${pin}`).digest()};
+  if(!viewer||!/^\d{4,12}$/.test(viewer)||!key||key.length<32) return null;
+  const editor=editorValue&&/^\d{4,12}$/.test(editorValue)&&editorValue!==viewer?editorValue:null;
+  return {viewer,editor,identityKey:key,key:sign(key,`hotel-ops:pin:v3:${viewer}:${editor??'-'}`)};
 }
 
 export const opsPinConfigured=()=>configuration()!==null;
@@ -59,10 +61,13 @@ export function opsAttemptKeys(req:Request) {
   };
 }
 
-export function matchOpsPin(attempt:unknown) {
+export function matchOpsPin(attempt:unknown):OpsRole|null {
   const c=configuration();
-  if(!c||typeof attempt!=='string'||!/^\d{4,12}$/.test(attempt)) return false;
-  return timingSafeEqual(sign(c.key,`check:${attempt}`),sign(c.key,`check:${c.pin}`));
+  if(!c||typeof attempt!=='string'||!/^\d{4,12}$/.test(attempt)) return null;
+  const candidate=sign(c.key,`check:${attempt}`);
+  const isViewer=timingSafeEqual(candidate,sign(c.key,`check:${c.viewer}`));
+  const isEditor=timingSafeEqual(candidate,sign(c.key,`check:${c.editor??'-'}`));
+  return isViewer?'viewer':isEditor&&c.editor?'editor':null;
 }
 
 export function issueOpsPin(session:string, now=Math.floor(Date.now()/1000)) {
