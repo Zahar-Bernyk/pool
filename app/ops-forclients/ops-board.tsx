@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionLabel, addDays, bookingBoardTitle, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, withoutLongDashes, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
+import { isCalendarDay, MobileDayPicker, MobileRoomList } from './ops-mobile-calendar';
 import css from './ops.module.css';
 
 function SparkIcon() {
@@ -53,6 +54,7 @@ type Message={text:string;side:'you'|'ai'};
 export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boolean}) {
   const today=todayKyiv();
   const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
+  const [activeDay,setActiveDay]=useState(today);
   const [data,setData]=useState<Calendar|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
   const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
@@ -60,7 +62,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   const [dismissedTip,setDismissedTip]=useState<string[]>([]);
   const [editingGuests,setEditingGuests]=useState('');
   const [signingOut,setSigningOut]=useState(false),[signOutError,setSignOutError]=useState('');
-  const dialog=useRef<HTMLDialogElement>(null), epoch=useRef(0);
+  const dialog=useRef<HTMLDialogElement>(null), messagesPanel=useRef<HTMLDivElement>(null), epoch=useRef(0);
 
   useEffect(()=>{
     const c=new AbortController();setData(null);setError('');
@@ -75,7 +77,11 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
     if(!selected&&!draft && dialog.current?.open) dialog.current?.close();
   },[selected,draft]);
 
-  const roomDate=selected||{room:data?.rooms[0]?.number||0,date:today.startsWith(month)?today:`${month}-01`};
+  useEffect(()=>{
+    if(aiOpen&&messagesPanel.current)messagesPanel.current.scrollTop=messagesPanel.current.scrollHeight;
+  },[aiOpen,messages,aiBusy]);
+
+  const roomDate=selected||{room:data?.rooms[0]?.number||0,date:activeDay};
   const selectedRoom=data?.rooms.find(r=>r.number===selected?.room);
   const days:string[]=[];
   for(let d=`${month}-01`;d<`${moveMonth(month,1)}-01`;d=addDays(d,1)) days.push(d);
@@ -84,11 +90,19 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
     if(!canEdit)return;
     setDraft({change,id:crypto.randomUUID(),hotel,source});setEditingGuests((change.guests||[]).join('\n'));setFormError('');
   };
-  const start=(action:'book'|'close'|'open')=>setFrom({action,room:roomDate.room,check_in:roomDate.date,check_out:addDays(roomDate.date,1),guests:[],sharing:'private',note:''});
+  const start=(action:'book'|'close'|'open',target=roomDate)=>setFrom({action,room:target.room,check_in:target.date,check_out:addDays(target.date,1),guests:[],sharing:'private',note:''});
+  const newBooking=()=>{setSelected(null);start('book',{room:data?.rooms[0]?.number||0,date:activeDay});};
+  const pickRoom=(room:number,date:string)=>{setDraft(null);setActiveDay(date);setSelected({room,date});};
   const edit=(entry:Entry)=>setFrom({action:'edit',id:entry.id,version:entry.version,room:entry.room,check_in:entry.check_in,check_out:entry.check_out,guests:entry.guests,sharing:entry.sharing,note:entry.note});
   const clear=()=>{setSelected(null);setDraft(null);setFormError('');};
   const resetChat=()=>{setMessages([]);setPrompt('');setPreviousHotelPrompt('');};
-  const changeMonth=(v:string)=>{if(monthValid(v)&&v!==month){epoch.current++;setMonth(v);setNotice('');resetChat();clear();}};
+  const changeDay=(v:string)=>{
+    if(!isCalendarDay(v))return;
+    const nextMonth=v.slice(0,7);
+    if(nextMonth!==month){epoch.current++;setMonth(nextMonth);setNotice('');resetChat();}
+    setActiveDay(v);clear();
+  };
+  const changeMonth=(v:string)=>{if(monthValid(v)&&v!==month)changeDay(today.startsWith(v)?today:`${v}-01`);};
   const changeHotel=(v:Hotel)=>{if(v!==hotel){epoch.current++;setHotel(v);setNotice('');resetChat();clear();}};
   const patch=(v:Partial<Change>)=>setDraft(cur=>cur?{...cur,change:{...cur.change,...v},id:crypto.randomUUID()}:cur);
   const tipKey=`${hotel}:${month}`;
@@ -113,7 +127,10 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
       const r=await fetch('/api/ops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel:draft.hotel,requestId:draft.id,change:check})});
       const j=await r.json();if(!r.ok)throw new Error(j.error);
       clear();setNotice('Зміну збережено.');
-      if(check.check_in&&check.check_in.slice(0,7)!==month){epoch.current++;setMonth(check.check_in.slice(0,7));resetChat();}
+      if(check.check_in){
+        setActiveDay(check.check_in);
+        if(check.check_in.slice(0,7)!==month){epoch.current++;setMonth(check.check_in.slice(0,7));resetChat();}
+      }
       setReload(v=>v+1);
     } catch(e){setFormError(e instanceof Error?e.message:'Не вдалося зберегти зміну.');}
     finally{setSaving(false);}
@@ -155,61 +172,16 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
       <nav className={css.tabs} aria-label="Готелі">
         {(['manor','opal'] as const).map(h=><button key={h} onClick={()=>changeHotel(h)} aria-pressed={h===hotel}>{hotelNames[h]}</button>)}
       </nav>
-      {canEdit?<div className={css.actions}>
+      {canEdit?<div className={`${css.actions} ${css.desktopActions}`}>
         <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
-        <button className={css.primary} disabled={!data} onClick={()=>{setSelected(null);start('book');}}>+ Бронювання</button>
+        <button className={css.primary} disabled={!data} onClick={newBooking}>+ Бронювання</button>
       </div>:<p className={css.info}>Лише перегляд</p>}
     </div>
 
-    <div className={`${css.workspace} ${aiOpen?css.withAi:''}`}>
-      <section className={css.board} aria-label="Місячна шахматка">
-        <div className={css.boardHeader}>
-          <div><p className={css.eyebrow}>Календар</p><h2>{calendarLabel(month)}</h2></div>
-          <div className={css.month}>
-            <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
-            <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
-            <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
-            <button className={css.ghost} onClick={()=>changeMonth(today.slice(0,7))}>Сьогодні</button>
-          </div>
-        </div>
-        <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>День виїзду не займає ніч.</span></div>
-        {notice&&<p className={css.ok} role="status">{notice}</p>}
-        {error?<div className={css.feedback}><p role="alert">{error}</p><button className={css.secondary} onClick={()=>setReload(v=>v+1)}>Оновити</button></div>:!data?<p className={css.feedback} role="status">Завантажуємо шахматку…</p>:
-        <div className={css.scroll} tabIndex={0} aria-label="Таблиця бронювань, гортайте горизонтально">
-          <table className={css.grid}>
-            <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
-              const dow=new Date(d+'T00:00:00Z').getUTCDay();
-              return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
-            })}</tr></thead>
-            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
-              const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
-              const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
-              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
-                {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
-              </button></td>;
-            })}</tr>)}</tbody>
-          </table>
-        </div>}
-      </section>
-
-      {canEdit&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
-        <div className={css.aiHeader}><div className={css.chatTitle}><span className={css.spark}><SparkIcon/></span><div><p className={css.eyebrow}>Помічник готелю</p><h2>AI-чат</h2></div></div><button className={css.iconButton} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
-        <p className={css.muted}>Тільки готелі, номери та бронювання. Пропозиції зберігаються лише після вашого підтвердження.</p>
-        {!data?.aiEnabled&&<p className={css.info}>AI ще не підключено. Календар і ручне редагування доступні.</p>}
-        <div className={css.messages} aria-live="polite">
-          {messages.length===0&&<div className={css.chatExamples}>
-            <button className={css.example} onClick={()=>setPrompt('Які номери й будиночки вільні на найближчі вихідні?')}>Вільні на вихідні <span aria-hidden="true">↗</span></button>
-            <button className={css.example} onClick={()=>setPrompt('Покажи заїзди й виїзди на сьогодні за номерами, без імен гостей.')}>Заїзди й виїзди <span aria-hidden="true">↗</span></button>
-          </div>}
-          {messages.map((m,i)=><p key={i} className={m.side==='you'?css.you:css.answer}>{withoutLongDashes(m.text)}</p>)}
-          {aiBusy&&<p className={css.muted}>Готую відповідь…</p>}
-        </div>
-        <form className={css.form} onSubmit={ask}>
-          <label>Повідомлення<textarea value={prompt} maxLength={1500} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Запитайте про доступність або опишіть зміну…"/></label>
-          <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||!prompt.trim()}>Надіслати</button>
-        </form>
-      </aside>}
-    </div>
+    {canEdit&&<nav className={css.mobileSections} aria-label="Розділи бронювань">
+      <button aria-controls="ops-calendar" aria-pressed={!aiOpen} onClick={()=>setAiOpen(false)}>Календар</button>
+      <button aria-controls="ops-ai-chat" aria-pressed={aiOpen} onClick={()=>{dismissTip();setAiOpen(true);}}><SparkIcon/>AI-чат</button>
+    </nav>}
 
     {canEdit&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey)&&
       <aside className={css.tip} aria-label="Порада AI">
@@ -219,9 +191,63 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
         <button type="button" className={css.secondary} onClick={openTip}>Запитати в чаті <span aria-hidden="true">↗</span></button>
       </aside>}
 
-    <dialog ref={dialog} className={css.dialog} onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
+    {notice&&<p className={`${css.ok} ${css.boardNotice}`} role="status">{notice}</p>}
+    <div className={`${css.workspace} ${aiOpen?css.withAi:''}`}>
+      <section className={css.board} id="ops-calendar" aria-label="Календар бронювань">
+        <div className={css.boardHeader}>
+          <div><p className={css.eyebrow}>Календар</p><h2>{calendarLabel(month)}</h2></div>
+          <div className={css.month}>
+            <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
+            <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
+            <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
+            <button className={css.ghost} onClick={()=>changeDay(today)}>Сьогодні</button>
+          </div>
+        </div>
+        <MobileDayPicker day={activeDay} today={today} onDayChange={changeDay} canBook={canEdit&&Boolean(data)} onBook={newBooking}/>
+        <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>День виїзду не займає ніч.</span></div>
+        {error?<div className={css.feedback}><p role="alert">{error}</p><button className={css.secondary} onClick={()=>setReload(v=>v+1)}>Оновити</button></div>:!data?<p className={css.feedback} role="status">Завантажуємо шахматку…</p>:
+        <>
+        <MobileRoomList day={activeDay} data={data} onPick={room=>pickRoom(room,activeDay)}/>
+        <div className={css.scroll} tabIndex={0} aria-label="Таблиця бронювань, гортайте горизонтально">
+          <table className={css.grid}>
+            <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
+              const dow=new Date(d+'T00:00:00Z').getUTCDay();
+              return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
+            })}</tr></thead>
+            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
+              const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
+              const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
+              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>pickRoom(r.number,d)} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
+                {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
+              </button></td>;
+            })}</tr>)}</tbody>
+          </table>
+        </div></>}
+      </section>
+
+      {canEdit&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
+        <div className={css.aiHeader}><div className={css.chatTitle}><span className={css.spark}><SparkIcon/></span><div><p className={css.eyebrow}>Помічник готелю</p><h2>AI-чат</h2></div></div><button className={css.iconButton} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
+        <p className={css.muted}>Тільки готелі, номери та бронювання. Пропозиції зберігаються лише після вашого підтвердження.</p>
+        {data&&!data.aiEnabled&&<p className={css.info}>AI ще не підключено. Календар і ручне редагування доступні.</p>}
+        {error&&<p className={css.info} role="status">{error}</p>}
+        <div className={css.messages} ref={messagesPanel} aria-live="polite">
+          {messages.length===0&&<div className={css.chatExamples}>
+            <button className={css.example} onClick={()=>setPrompt('Які номери й будиночки вільні на найближчі вихідні?')}>Вільні на вихідні <span aria-hidden="true">↗</span></button>
+            <button className={css.example} onClick={()=>setPrompt('Покажи заїзди й виїзди на сьогодні за номерами, без імен гостей.')}>Заїзди й виїзди <span aria-hidden="true">↗</span></button>
+          </div>}
+          {messages.map((m,i)=><p key={i} className={m.side==='you'?css.you:css.answer}>{withoutLongDashes(m.text)}</p>)}
+          {aiBusy&&<p className={css.muted}>Готую відповідь…</p>}
+        </div>
+        <form className={`${css.form} ${css.chatForm}`} onSubmit={ask}>
+          <label>Повідомлення<textarea value={prompt} maxLength={1500} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Запитайте про доступність або опишіть зміну…"/></label>
+          <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||!prompt.trim()}>Надіслати</button>
+        </form>
+      </aside>}
+    </div>
+
+    <dialog ref={dialog} className={css.dialog} aria-labelledby="ops-dialog-title" onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
       <div className={css.dialogBody}>
-        <div className={css.aiHeader}><div>{draft?.source==='ai'&&<p className={css.eyebrow}>Пропозиція AI</p>}<h2>{draft?actionLabel[draft.change.action]:selected?`${roomLabel(selectedRoom||{number:selected.room})} · ${dateLabel(selected.date)}`:''}</h2></div><button className={css.iconButton} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
+        <div className={css.aiHeader}><div>{draft?.source==='ai'&&<p className={css.eyebrow}>Пропозиція AI</p>}<h2 id="ops-dialog-title">{draft?actionLabel[draft.change.action]:selected?`${roomLabel(selectedRoom||{number:selected.room})} · ${dateLabel(selected.date)}`:''}</h2></div><button className={css.iconButton} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
         {canEdit&&draft?<form className={css.form} onSubmit={save}>
           {draft.change.action==='cancel'?<p>Звільнити дати цього бронювання? Запис про скасування залишиться в журналі.</p>:<>
             <label>Номер або будиночок<select value={draft.change.room||''} onChange={e=>patch({room:Number(e.target.value)})} required>
