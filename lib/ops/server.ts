@@ -3,13 +3,20 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { addDays, moveMonth, type Calendar, type Entry, type Hotel } from './types';
+import { hasOpsPin, opsHostAllowed, opsPinConfigured } from './pin';
 
-export async function getOpsUser() {
+export async function getOpsStaff() {
+  if(!opsHostAllowed()) return null;
   const emails = (process.env.OPS_ADMIN_EMAILS || process.env.ADMIN_EMAILS || '').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean);
   if (!emails.length) return null;
   const {data:{user}} = await createClient().auth.getUser();
   if(!user?.email || !emails.includes(user.email.toLowerCase())) return null;
   return user;
+}
+export async function getOpsUser() {
+  if(!opsPinConfigured()) return null;
+  const user=await getOpsStaff();
+  return user&&hasOpsPin(user.id)?user:null;
 }
 export function opsJson(data: unknown,status=200) {
   return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});
