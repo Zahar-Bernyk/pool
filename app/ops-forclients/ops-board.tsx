@@ -1,8 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { actionLabel, addDays, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
+import { actionLabel, addDays, bookingBoardTitle, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, withoutLongDashes, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
 import css from './ops.module.css';
+
+function SparkIcon() {
+  return <svg className={css.sparkIcon} viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+    <path d="M10 2.5C10.9 7 13 9.1 17.5 10C13 10.9 10.9 13 10 17.5C9.1 13 7 10.9 2.5 10C7 9.1 9.1 7 10 2.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+  </svg>;
+}
 
 export function OpsLogin({configured}:{configured:boolean}) {
   const [firstName,setFirstName]=useState(''),[lastName,setLastName]=useState(''),[pin,setPin]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -20,7 +26,7 @@ export function OpsLogin({configured}:{configured:boolean}) {
   return <main className={`${css.shell} ${css.login}`}>
     <section className={css.loginCard}>
       <div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div>
-      <p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>Шахматка готелів</h1>
+      <p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>{bookingBoardTitle}</h1>
       <p className={css.muted}>Введіть ім’я, прізвище та PIN, щоб відкрити внутрішній календар.</p>
       <form className={css.form} onSubmit={signIn}>
         <div className={css.fields}>
@@ -39,6 +45,7 @@ export function OpsLogin({configured}:{configured:boolean}) {
 const dateLabel=(date:string)=>date.split('-').reverse().join('.');
 const calendarLabel=(month:string)=>new Intl.DateTimeFormat('uk-UA',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
 const dowFmt=new Intl.DateTimeFormat('uk-UA',{weekday:'short',timeZone:'UTC'});
+const arrivalsNoun=new Intl.PluralRules('uk');
 type Selection={room:number;date:string};
 type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'};
 type Message={text:string;side:'you'|'ai'};
@@ -86,8 +93,9 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   const patch=(v:Partial<Change>)=>setDraft(cur=>cur?{...cur,change:{...cur.change,...v},id:crypto.randomUUID()}:cur);
   const tipKey=`${hotel}:${month}`;
   const todayArrivals=data?.entries.filter(e=>e.kind==='booking'&&e.check_in===today).length||0;
+  const arrivalLabel={one:'заїзд',few:'заїзди',many:'заїздів',other:'заїзду',zero:'заїздів',two:'заїзди'}[arrivalsNoun.select(todayArrivals)];
   const tip=todayArrivals?{
-    title:'Заїзди сьогодні',text:`Сьогодні заплановано заїздів — ${todayArrivals}.`,
+    title:'Заїзди сьогодні',text:`На сьогодні заплановано ${todayArrivals} ${arrivalLabel}.`,
     question:'У яких номерах і будиночках заплановані заїзди сьогодні? Не вказуй імен гостей.'
   }:{
     title:'Швидка перевірка зайнятості',text:'AI може показати вільні номери й будиночки на потрібні дати.',
@@ -138,7 +146,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
 
   return <main className={css.shell}>
     <header className={css.top}>
-      <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>Шахматка готелів</h1></div></div>
+      <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
       <div className={css.account}><span>{displayName}</span><button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button></div>
     </header>
     {signOutError&&<p className={css.error} role="alert">{signOutError}</p>}
@@ -148,7 +156,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
         {(['manor','opal'] as const).map(h=><button key={h} onClick={()=>changeHotel(h)} aria-pressed={h===hotel}>{hotelNames[h]}</button>)}
       </nav>
       {canEdit?<div className={css.actions}>
-        <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><span aria-hidden="true">✧ </span>AI-чат</button>
+        <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
         <button className={css.primary} disabled={!data} onClick={()=>{setSelected(null);start('book');}}>+ Бронювання</button>
       </div>:<p className={css.info}>Лише перегляд</p>}
     </div>
@@ -185,7 +193,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
       </section>
 
       {canEdit&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
-        <div className={css.aiHeader}><div className={css.chatTitle}><span className={css.spark} aria-hidden="true">✧</span><div><p className={css.eyebrow}>Помічник готелю</p><h2>AI-чат</h2></div></div><button className={css.iconButton} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
+        <div className={css.aiHeader}><div className={css.chatTitle}><span className={css.spark}><SparkIcon/></span><div><p className={css.eyebrow}>Помічник готелю</p><h2>AI-чат</h2></div></div><button className={css.iconButton} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
         <p className={css.muted}>Тільки готелі, номери та бронювання. Пропозиції зберігаються лише після вашого підтвердження.</p>
         {!data?.aiEnabled&&<p className={css.info}>AI ще не підключено. Календар і ручне редагування доступні.</p>}
         <div className={css.messages} aria-live="polite">
@@ -193,7 +201,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
             <button className={css.example} onClick={()=>setPrompt('Які номери й будиночки вільні на найближчі вихідні?')}>Вільні на вихідні <span aria-hidden="true">↗</span></button>
             <button className={css.example} onClick={()=>setPrompt('Покажи заїзди й виїзди на сьогодні за номерами, без імен гостей.')}>Заїзди й виїзди <span aria-hidden="true">↗</span></button>
           </div>}
-          {messages.map((m,i)=><p key={i} className={m.side==='you'?css.you:css.answer}>{m.text}</p>)}
+          {messages.map((m,i)=><p key={i} className={m.side==='you'?css.you:css.answer}>{withoutLongDashes(m.text)}</p>)}
           {aiBusy&&<p className={css.muted}>Готую відповідь…</p>}
         </div>
         <form className={css.form} onSubmit={ask}>
@@ -205,7 +213,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
 
     {canEdit&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey)&&
       <aside className={css.tip} aria-label="Порада AI">
-        <div className={css.tipHeader}><span className={css.spark} aria-hidden="true">✧</span><span>Порада AI</span><button type="button" className={css.iconButton} aria-label="Приховати пораду" onClick={dismissTip}>×</button></div>
+        <div className={css.tipHeader}><span className={css.spark}><SparkIcon/></span><span>Порада AI</span><button type="button" className={css.iconButton} aria-label="Приховати пораду" onClick={dismissTip}>×</button></div>
         <strong>{tip.title}</strong>
         <p>{tip.text}</p>
         <button type="button" className={css.secondary} onClick={openTip}>Запитати в чаті <span aria-hidden="true">↗</span></button>
@@ -235,8 +243,8 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
         </form>:selected&&<>
           {at(selected.room,selected.date).length===0&&<p className={css.muted}>Номер вільний на цю ніч.</p>}
           {at(selected.room,selected.date).map(e=><div key={e.id} className={css.entry}>
-            <strong>{e.kind==='closed'?'Закрито':e.guests.join(' + ')}</strong><span>{dateLabel(e.check_in)} – {dateLabel(e.check_out)}</span>
-            {e.note&&<p>{e.note}</p>}
+            <strong>{e.kind==='closed'?'Закрито':e.guests.join(' + ')}</strong><span>З {dateLabel(e.check_in)} до {dateLabel(e.check_out)}</span>
+            {e.note&&<p>{withoutLongDashes(e.note)}</p>}
             {canEdit&&!e.origin&&e.kind==='booking'&&<div className={css.actions}><button className={css.secondary} onClick={()=>edit(e)}>Редагувати</button><button className={css.ghost} onClick={()=>setFrom({action:'cancel',id:e.id,version:e.version})}>Скасувати</button></div>}
             {canEdit&&!e.origin&&e.kind==='closed'&&<button className={css.secondary} onClick={()=>start('open')}>Відкрити дати</button>}
           </div>)}

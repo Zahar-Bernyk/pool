@@ -1,4 +1,6 @@
 export type Hotel = 'manor' | 'opal';
+export const bookingBoardTitle='Бронювання Номерів';
+export const withoutLongDashes=(text:string)=>text.replace(/[ \t]*[\u2012-\u2015]+[ \t]*/gu,' - ');
 export type OpsRole = 'viewer' | 'editor';
 export const isOpsRole = (v:unknown):v is OpsRole => v==='viewer' || v==='editor';
 export type Sharing = 'private' | 'women' | 'men';

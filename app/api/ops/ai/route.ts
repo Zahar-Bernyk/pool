@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getOpsUser, loadCalendar, opsInput, opsJson } from '@/lib/ops/server';
-import { hotelNames, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv } from '@/lib/ops/types';
+import { hotelNames, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv, withoutLongDashes } from '@/lib/ops/types';
 import { clarifyHotelReply, hotelOnlyReply, isClearlyOutsideHotel, isScopeDecision, scopeDecisions, scopeInstructions } from '@/lib/ops/ai-scope';
 
 export const runtime='nodejs';
@@ -102,7 +102,8 @@ export async function POST(req:Request) {
     });
     if(typeof draft.message!=='string') throw new Error('AI response');
     if(draft.action==='out_of_scope') return opsJson({message:hotelOnlyReply,proposal:null,scope:'outside'});
-    if(draft.action==='answer'||draft.action==='clarify') return opsJson({message:draft.message.slice(0,1500),proposal:null,scope:'hotel'});
+    const message=withoutLongDashes(draft.message).slice(0,1500);
+    if(draft.action==='answer'||draft.action==='clarify') return opsJson({message,proposal:null,scope:'hotel'});
     if(!canPropose) return opsJson({message:clarifyHotelReply,proposal:null,scope:'clarify'});
     const targetIdx=aliases.findIndex(a=>a.ref===draft.target&&(a.named||a.roomMention)&&!a.external&&a.kind==='booking');
     const target=entries[targetIdx];
@@ -111,7 +112,7 @@ export async function POST(req:Request) {
       room:draft.room??target?.room,check_in:draft.check_in??target?.check_in,check_out:draft.check_out??target?.check_out,
       guests:draft.guests??target?.guests,sharing:draft.sharing??target?.sharing??'private',note:draft.note??target?.note,reopen:draft.reopen===true});
     if(!proposal||(proposal.room!==undefined&&!calendar.rooms.some(r=>r.number===proposal.room))) return opsJson({message:'Не вдалося скласти повну зміну. Уточніть номер, дати й гостей або внесіть її вручну.',proposal:null,scope:'hotel'});
-    return opsJson({message:draft.message.slice(0,1500),proposal,scope:'hotel'});
+    return opsJson({message,proposal,scope:'hotel'});
   } catch {
     return opsJson({error:'Не вдалося обробити AI-запит. Спробуйте перефразувати або внесіть зміну вручну.'},502);
   }
