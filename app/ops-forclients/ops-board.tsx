@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { actionLabel, addDays, hotelNames, monthValid, moveMonth, normalizeChange, sharingLabel, todayKyiv, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
+import { actionLabel, addDays, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
 import css from './ops.module.css';
 
 export function OpsLogin({configured}:{configured:boolean}) {
@@ -66,6 +66,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   },[selected,draft]);
 
   const roomDate=selected||{room:data?.rooms[0]?.number||0,date:today.startsWith(month)?today:`${month}-01`};
+  const selectedRoom=data?.rooms.find(r=>r.number===selected?.room);
   const days:string[]=[];
   for(let d=`${month}-01`;d<`${moveMonth(month,1)}-01`;d=addDays(d,1)) days.push(d);
   const at=(room:number,date:string)=>data?.entries.filter(e=>e.room===room&&e.check_in<=date&&e.check_out>date)||[];
@@ -156,10 +157,10 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
               const dow=new Date(d+'T00:00:00Z').getUTCDay();
               return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
             })}</tr></thead>
-            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.number}</strong><small>{r.description} · до {r.capacity}</small></th>{days.map(d=>{
+            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
               const items=at(r.number,d),closed=items.some(i=>i.kind==='closed'), occupied=items.some(i=>i.kind==='booking');
               const names=items.flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
-              return <td key={d}><button className={`${css.day} ${closed?css.closed:occupied?css.booked:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`Номер ${r.number}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
+              return <td key={d}><button className={`${css.day} ${closed?css.closed:occupied?css.booked:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
                 {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
               </button></td>;
             })}</tr>)}</tbody>
@@ -185,11 +186,11 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
 
     <dialog ref={dialog} className={css.dialog} onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
       <div className={css.dialogBody}>
-        <div className={css.aiHeader}><h2>{draft?actionLabel[draft.change.action]:selected?`№${selected.room} · ${dateLabel(selected.date)}`:''}</h2><button className={css.ghost} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
+        <div className={css.aiHeader}><h2>{draft?actionLabel[draft.change.action]:selected?`${roomLabel(selectedRoom||{number:selected.room})} · ${dateLabel(selected.date)}`:''}</h2><button className={css.ghost} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
         {canEdit&&draft?<form className={css.form} onSubmit={save}>
           {draft.change.action==='cancel'?<p>Звільнити дати цього бронювання? Запис про скасування залишиться в журналі.</p>:<>
-            <label>Номер<select value={draft.change.room||''} onChange={e=>patch({room:Number(e.target.value)})} required>
-              <option value="" disabled>Оберіть номер</option>{data?.rooms.map(r=><option key={r.number} value={r.number}>№{r.number} · {r.description}</option>)}
+            <label>Номер або будиночок<select value={draft.change.room||''} onChange={e=>patch({room:Number(e.target.value)})} required>
+              <option value="" disabled>Оберіть номер або будиночок</option>{data?.rooms.map(r=><option key={r.number} value={r.number}>{roomLabel(r)} · {roomLayout(r)}</option>)}
             </select></label>
             <div className={css.fields}>
               <label>{draft.change.action==='book'||draft.change.action==='edit'?'Заїзд':'З'}<input type="date" value={draft.change.check_in||''} onChange={e=>patch({check_in:e.target.value})} required /></label>

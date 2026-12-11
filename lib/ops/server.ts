@@ -33,7 +33,7 @@ export async function loadCalendar(hotel:Hotel,month:string): Promise<Calendar> 
   const start=`${month}-01`,end=`${moveMonth(month,1)}-01`;
   const db=createAdminClient();
   const [catalog,stays,web,webClosed]=await Promise.all([
-    db.from('ops_rooms').select('hotel,number,description,capacity').eq('hotel',hotel).order('number'),
+    db.from('ops_rooms').select('hotel,number,description,capacity,display_name').eq('hotel',hotel).order('number'),
     db.from('ops_entries').select('id,room,check_in,check_out,kind,guests,note,sharing,version').eq('hotel',hotel).eq('status','active').lt('check_in',end).gt('check_out',start).order('check_in'),
     hotel==='manor'?db.from('room_bookings').select('id,room,check_in,check_out').eq('status','active').lt('check_in',end).gt('check_out',start):null,
     hotel==='manor'?db.from('room_closures').select('id,room,start_date,end_date,weekdays').lt('start_date',end).gte('end_date',start):null

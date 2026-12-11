@@ -3,7 +3,12 @@ export type OpsRole = 'viewer' | 'editor';
 export const isOpsRole = (v:unknown):v is OpsRole => v==='viewer' || v==='editor';
 export type Sharing = 'private' | 'women' | 'men';
 export type Action = 'book' | 'edit' | 'cancel' | 'close' | 'open';
-export type Room = { hotel: Hotel; number: number; description: string; capacity: number };
+export type Room = { hotel: Hotel; number: number; description: string; capacity: number; display_name?: string | null };
+export const roomLabel=(room:Pick<Room,'number'|'display_name'>)=>room.display_name||`№${room.number}`;
+export function roomLayout(room:Room) {
+  const prefix=room.display_name?`${room.display_name} · `:'';
+  return prefix&&room.description.startsWith(prefix)?room.description.slice(prefix.length):room.description;
+}
 export type Entry = {
   id: string; room: number; check_in: string; check_out: string;
   kind: 'booking' | 'closed'; origin?: 'web'; guests: string[]; note: string; sharing: Sharing; version: number;
