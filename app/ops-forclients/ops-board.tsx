@@ -158,9 +158,9 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
               return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
             })}</tr></thead>
             <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
-              const items=at(r.number,d),closed=items.some(i=>i.kind==='closed'), occupied=items.some(i=>i.kind==='booking');
-              const names=items.flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
-              return <td key={d}><button className={`${css.day} ${closed?css.closed:occupied?css.booked:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
+              const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
+              const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
+              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>{setDraft(null);setSelected({room:r.number,date:d});}} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
                 {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
               </button></td>;
             })}</tr>)}</tbody>
