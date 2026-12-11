@@ -55,6 +55,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   const today=todayKyiv();
   const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
   const [activeDay,setActiveDay]=useState(today);
+  const [compact,setCompact]=useState(true);
   const [data,setData]=useState<Calendar|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
   const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
@@ -62,7 +63,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   const [dismissedTip,setDismissedTip]=useState<string[]>([]);
   const [editingGuests,setEditingGuests]=useState('');
   const [signingOut,setSigningOut]=useState(false),[signOutError,setSignOutError]=useState('');
-  const dialog=useRef<HTMLDialogElement>(null), messagesPanel=useRef<HTMLDivElement>(null), epoch=useRef(0);
+  const dialog=useRef<HTMLDialogElement>(null), messagesPanel=useRef<HTMLDivElement>(null), monthGrid=useRef<HTMLDivElement>(null), epoch=useRef(0);
 
   useEffect(()=>{
     const c=new AbortController();setData(null);setError('');
@@ -80,6 +81,10 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   useEffect(()=>{
     if(aiOpen&&messagesPanel.current)messagesPanel.current.scrollTop=messagesPanel.current.scrollHeight;
   },[aiOpen,messages,aiBusy]);
+
+  useEffect(()=>{
+    if(compact&&monthGrid.current)monthGrid.current.scrollLeft=0;
+  },[compact]);
 
   const roomDate=selected||{room:data?.rooms[0]?.number||0,date:activeDay};
   const selectedRoom=data?.rooms.find(r=>r.number===selected?.room);
@@ -117,6 +122,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   };
   const dismissTip=()=>setDismissedTip(keys=>[...keys,tipKey]);
   const openTip=()=>{dismissTip();setPrompt(tip.question);setAiOpen(true);};
+  const showTip=canEdit&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey);
 
   async function save(e:FormEvent) {
     e.preventDefault();if(!canEdit||!draft||saving)return;
@@ -161,7 +167,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
     }catch{setSignOutError('Не вдалося вийти. Спробуйте ще раз.');setSigningOut(false);}
   }
 
-  return <main className={css.shell}>
+  return <main className={`${css.shell} ${compact?css.compactChrome:''}`}>
     <header className={css.top}>
       <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
       <div className={css.account}><span>{displayName}</span><button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button></div>
@@ -172,6 +178,10 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
       <nav className={css.tabs} aria-label="Готелі">
         {(['manor','opal'] as const).map(h=><button key={h} onClick={()=>changeHotel(h)} aria-pressed={h===hotel}>{hotelNames[h]}</button>)}
       </nav>
+      {showTip&&compact&&<aside className={css.inlineTip} aria-label="Порада AI">
+        <button type="button" className={css.tipQuestion} title={tip.text} onClick={openTip}><SparkIcon/><span>{tip.title}</span></button>
+        <button type="button" className={css.iconButton} aria-label="Приховати пораду" onClick={dismissTip}>×</button>
+      </aside>}
       {canEdit?<div className={`${css.actions} ${css.desktopActions}`}>
         <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
         <button className={css.primary} disabled={!data} onClick={newBooking}>+ Бронювання</button>
@@ -183,8 +193,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
       <button aria-controls="ops-ai-chat" aria-pressed={aiOpen} onClick={()=>{dismissTip();setAiOpen(true);}}><SparkIcon/>AI-чат</button>
     </nav>}
 
-    {canEdit&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey)&&
-      <aside className={css.tip} aria-label="Порада AI">
+    {showTip&&<aside className={`${css.tip} ${compact?css.hideCompactTip:''}`} aria-label="Порада AI">
         <div className={css.tipHeader}><span className={css.spark}><SparkIcon/></span><span>Порада AI</span><button type="button" className={css.iconButton} aria-label="Приховати пораду" onClick={dismissTip}>×</button></div>
         <strong>{tip.title}</strong>
         <p>{tip.text}</p>
@@ -193,32 +202,40 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
 
     {notice&&<p className={`${css.ok} ${css.boardNotice}`} role="status">{notice}</p>}
     <div className={`${css.workspace} ${aiOpen?css.withAi:''}`}>
-      <section className={css.board} id="ops-calendar" aria-label="Календар бронювань">
+      <section className={`${css.board} ${compact?css.compactBoard:''}`} id="ops-calendar" aria-label="Календар бронювань">
         <div className={css.boardHeader}>
           <div><p className={css.eyebrow}>Календар</p><h2>{calendarLabel(month)}</h2></div>
-          <div className={css.month}>
-            <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
-            <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
-            <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
-            <button className={css.ghost} onClick={()=>changeDay(today)}>Сьогодні</button>
+          <div className={css.boardTools}>
+            <div className={css.density} role="group" aria-label="Розмір календаря">
+              <button type="button" aria-pressed={compact} onClick={()=>setCompact(true)}>Компактно</button>
+              <button type="button" aria-pressed={!compact} onClick={()=>setCompact(false)}>Детально</button>
+            </div>
+            <div className={css.month}>
+              <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
+              <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
+              <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
+              <button className={css.ghost} onClick={()=>changeDay(today)}>Сьогодні</button>
+            </div>
           </div>
         </div>
         <MobileDayPicker day={activeDay} today={today} onDayChange={changeDay} canBook={canEdit&&Boolean(data)} onBook={newBooking}/>
-        <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>День виїзду не займає ніч.</span></div>
+        <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>{compact?'Натисніть на клітинку, щоб побачити деталі.':'День виїзду не займає ніч.'}</span></div>
         {error?<div className={css.feedback}><p role="alert">{error}</p><button className={css.secondary} onClick={()=>setReload(v=>v+1)}>Оновити</button></div>:!data?<p className={css.feedback} role="status">Завантажуємо шахматку…</p>:
         <>
         <MobileRoomList day={activeDay} data={data} onPick={room=>pickRoom(room,activeDay)}/>
-        <div className={css.scroll} tabIndex={0} aria-label="Таблиця бронювань, гортайте горизонтально">
-          <table className={css.grid}>
+        <div ref={monthGrid} className={`${css.scroll} ${compact?css.compactScroll:''}`} tabIndex={0} aria-label={compact?'Місячна таблиця бронювань, компактний режим':'Таблиця бронювань, гортайте горизонтально'}>
+          <table className={`${css.grid} ${compact?css.compactGrid:''}`}>
             <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
               const dow=new Date(d+'T00:00:00Z').getUTCDay();
               return <th key={d} scope="col" className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
             })}</tr></thead>
-            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
+            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room} title={`${roomLabel(r)} · ${roomLayout(r)} · до ${r.capacity}`}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
               const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
               const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
-              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>pickRoom(r.number,d)} aria-label={`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`}>
-                {names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
+              const label=`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}`;
+              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>pickRoom(r.number,d)} aria-label={label} title={compact?label:undefined}>
+                {compact&&names.length?<span className={css.compactMark} aria-hidden="true"><span>{occupied?names[0].trim().split(/\s/u)[0]:'Закр.'}</span></span>:
+                  names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
               </button></td>;
             })}</tr>)}</tbody>
           </table>
