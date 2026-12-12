@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isOpsRole, moveMonth, type Calendar, type Entry, type Hotel, type OpsRole } from './types';
 import { getOpsSession, opsHostAllowed } from './pin';
+import { journalActor,journalStaff } from '@/lib/reservations/auth';
 
 export async function getOpsUser():Promise<{id:string;displayName:string;role:OpsRole}|null> {
   if(!opsHostAllowed()) return null;
@@ -11,6 +12,11 @@ export async function getOpsUser():Promise<{id:string;displayName:string;role:Op
   const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name,access_role')
     .eq('id',session).is('revoked_at',null).maybeSingle();
   return !error&&data&&isOpsRole(data.access_role)?{id:data.actor,displayName:data.display_name,role:data.access_role}:null;
+}
+export async function getCalendarUser(req:Request) {
+  if(!new URL(req.url).pathname.startsWith('/api/reservations/calendar'))return getOpsUser();
+  const staff=await journalStaff(req);
+  return staff?{id:journalActor(staff.email),displayName:staff.fullName||staff.email,role:staff.role==='superadmin'?'editor' as const:'viewer' as const,restricted:staff.role!=='superadmin'}:null;
 }
 export function opsJson(data: unknown,status=200) {
   return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});

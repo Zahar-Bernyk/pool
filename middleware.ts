@@ -4,6 +4,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 export async function middleware(request: NextRequest) {
   const hostname = request.headers.get('host')?.split(':')[0].toLowerCase();
   if (request.nextUrl.pathname === '/') {
+    if (hostname === 'reservations.pidgoretskyymaietok.com') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/reservations';
+      return NextResponse.rewrite(url);
+    }
     if (hostname === 'ops-forclients.pidgoretskyymaietok.com') {
       const url = request.nextUrl.clone();
       url.pathname = '/ops-forclients';

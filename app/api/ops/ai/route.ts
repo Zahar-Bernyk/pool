@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { getOpsUser, loadCalendar, opsInput, opsJson } from '@/lib/ops/server';
+import { getCalendarUser, loadCalendar, opsInput, opsJson } from '@/lib/ops/server';
 import { hotelNames, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv, withoutLongDashes } from '@/lib/ops/types';
 import { clarifyHotelReply, hotelOnlyReply, isClearlyOutsideHotel, isScopeDecision, scopeDecisions, scopeInstructions } from '@/lib/ops/ai-scope';
 
@@ -52,7 +52,7 @@ async function structured(key:string,model:string,options:{
 }
 
 export async function POST(req:Request) {
-  const user=await getOpsUser();
+  const user=await getCalendarUser(req);
   if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
   if(user.role!=='editor') return opsJson({error:'AI-чат доступний лише в режимі редагування.'},403);
   const body=await opsInput(req,8192);

@@ -24,7 +24,7 @@ export interface Staff {
  *   • cookie-сесія — веб-панель;
  *   • заголовок Authorization: Bearer <token> — мобільний застосунок.
  */
-export async function getStaff(req?: Request): Promise<Staff | null> {
+export async function getStaff(req?: Request, requireBearer = false): Promise<Staff | null> {
   let email: string | null = null;
 
   // 1) Мобільний застосунок: токен у заголовку
@@ -37,6 +37,8 @@ export async function getStaff(req?: Request): Promise<Staff | null> {
       email = data.user?.email ?? null;
     }
   }
+
+  if (!email && requireBearer) return null;
 
   // 2) Веб-панель: cookie-сесія
   if (!email) {
