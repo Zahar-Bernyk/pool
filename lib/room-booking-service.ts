@@ -1,6 +1,7 @@
 import 'server-only';
 import { createAdminClient } from './supabase/admin';
 import { generateRoomCode } from './codes';
+import { isValidEmail } from './email-check';
 import {
   ALL_ROOMS,
   ROOM_CATEGORIES,
@@ -63,6 +64,7 @@ export async function expireStaleRoomHolds(): Promise<void> {
     .update({ status: 'cancelled' })
     .eq('status', 'active')
     .eq('paid', false)
+    .eq('liqpay_waiting', false)
     .lt('created_at', cutoff);
 }
 
@@ -141,15 +143,19 @@ export async function getRoomAvailability(checkIn: string, checkOut: string) {
 /**
  * Створює бронювання номера: призначає вільну кімнату обраної категорії
  * й атомарно вставляє через RPC (з перевіркою перетину дат).
- * @param paid true для ручного/демо; false — «придержати» до оплати.
+ * @param paid Позначка оплати для ручного запису. Онлайн-запис завжди неоплачений.
  */
 export async function createRoomBooking(
   input: CreateRoomBookingInput,
-  paid: boolean
+  paid: boolean,
+  onlineEmail?: string,
 ): Promise<RoomBookingResult> {
   const v = validate(input);
   if (!v.ok) return { ok: false, error: 'INVALID', message: v.message };
   const c = v.clean;
+  if (onlineEmail !== undefined && !isValidEmail(onlineEmail)) {
+    return { ok: false, error: 'INVALID', message: 'Вкажіть коректну електронну пошту.' };
+  }
 
   await expireStaleRoomHolds();
 
@@ -171,7 +177,7 @@ export async function createRoomBooking(
   // Пробуємо кімнати по черзі — RPC робить фінальну атомарну перевірку.
   for (const room of candidates) {
     const code = generateRoomCode();
-    const { data, error } = await supabase.rpc('create_room_booking', {
+    const params = {
       p_code: code,
       p_name: c.name,
       p_phone: c.phone,
@@ -183,21 +189,26 @@ export async function createRoomBooking(
       p_guests: c.guests,
       p_extra_bed: c.extraBed,
       p_amount: c.amount,
-      p_paid: paid,
-    });
+    };
+    const { data, error } = onlineEmail !== undefined
+      ? await supabase.rpc('create_online_room_booking', { ...params, p_email: onlineEmail })
+      : await supabase.rpc('create_room_booking', { ...params, p_paid: paid });
 
     if (!error) {
       const booking = data as RoomBooking;
-      // Пошту зберігаємо окремо: RPC її не приймає, а міняти сигнатуру функції
-      // ризиковано. Якщо запис не вдасться — бронювання все одно чинне.
+      if (onlineEmail !== undefined) return { ok: true, booking };
+      // Ручний запис персоналу, пошта тут необов’язкова.
       const email = String((input as { email?: unknown }).email || '').trim().toLowerCase();
       const isManual = (input as { manual?: unknown }).manual === true;
       const extra: Record<string, unknown> = {};
-      if (email) extra.email = email;
       if (isManual) extra.manual = true;
       if (Object.keys(extra).length > 0) {
         await supabase.from('room_bookings').update(extra).eq('id', booking.id);
         Object.assign(booking, extra);
+      }
+      if (isValidEmail(email)) {
+        const saved = await supabase.from('room_booking_confirmations').insert({ booking_id: booking.id, email });
+        if (!saved.error) booking.email = email;
       }
       return { ok: true, booking };
     }
