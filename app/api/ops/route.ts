@@ -1,24 +1,25 @@
-import { getOpsUser, loadCalendar, opsErrors, opsInput, opsJson } from '@/lib/ops/server';
+import { getCalendarUser, loadCalendar, opsErrors, opsInput, opsJson } from '@/lib/ops/server';
 import { isHotel, monthValid, normalizeChange, uuidPattern } from '@/lib/ops/types';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic='force-dynamic';
 
 export async function GET(req:Request) {
-  const user=await getOpsUser();
+  const user=await getCalendarUser(req);
   if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
   const params=new URL(req.url).searchParams;
   const hotel=params.get('hotel'),month=params.get('month');
   if(!isHotel(hotel)||!monthValid(month)) return opsJson({error:'Некоректний готель або місяць.'},400);
   try {
     const calendar=await loadCalendar(hotel,month);
-    return opsJson({...calendar,aiEnabled:user.role==='editor'&&calendar.aiEnabled});
+    const entries='restricted' in user&&user.restricted?calendar.entries.map(({guests,note,...row})=>({...row,guests:row.kind==='booking'?guests.map(()=> 'Гість'):[],note:''})):calendar.entries;
+    return opsJson({...calendar,entries,aiEnabled:user.role==='editor'&&calendar.aiEnabled});
   }
   catch {return opsJson({error:'Не вдалося завантажити календар із бази.'},503);}
 }
 
 export async function POST(req:Request) {
-  const user=await getOpsUser();
+  const user=await getCalendarUser(req);
   if(!user) return opsJson({error:'Увійдіть у шахматку.'},401);
   if(user.role!=='editor') return opsJson({error:'Цей сеанс дозволяє лише перегляд шахматки.'},403);
   const body=await opsInput(req);

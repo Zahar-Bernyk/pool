@@ -51,7 +51,8 @@ type Selection={room:number;date:string};
 type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'};
 type Message={text:string;side:'you'|'ai'};
 
-export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boolean}) {
+export function OpsBoard({displayName,canEdit,journalMode=false}:{displayName:string;canEdit:boolean;journalMode?:boolean}) {
+  const calendarApi=journalMode?'/api/reservations/calendar':'/api/ops';
   const today=todayKyiv();
   const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
   const [activeDay,setActiveDay]=useState(today);
@@ -67,11 +68,11 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
 
   useEffect(()=>{
     const c=new AbortController();setData(null);setError('');
-    fetch(`/api/ops?hotel=${hotel}&month=${month}`,{signal:c.signal,cache:'no-store'}).then(async r=>{
+    fetch(`${calendarApi}?hotel=${hotel}&month=${month}`,{signal:c.signal,cache:'no-store'}).then(async r=>{
       const j=await r.json();if(!r.ok)throw new Error(j.error);if(!c.signal.aborted)setData(j);
     }).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Не вдалося завантажити шахматку.');});
     return()=>c.abort();
-  },[hotel,month,reload]);
+  },[hotel,month,reload,calendarApi]);
 
   useEffect(()=>{
     if((selected||draft) && !dialog.current?.open) dialog.current?.showModal();
@@ -130,7 +131,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
     if(!check){setFormError('Перевірте номер, дати й список гостей. Дата виїзду має бути після заїзду.');return;}
     setSaving(true);setFormError('');
     try {
-      const r=await fetch('/api/ops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel:draft.hotel,requestId:draft.id,change:check})});
+      const r=await fetch(calendarApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel:draft.hotel,requestId:draft.id,change:check})});
       const j=await r.json();if(!r.ok)throw new Error(j.error);
       clear();setNotice('Зміну збережено.');
       if(check.check_in){
@@ -147,7 +148,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
     const previous=previousHotelPrompt||undefined;
     const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:q,side:'you'}]);
     try{
-      const r=await fetch('/api/ops/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,prompt:q,previous})});
+      const r=await fetch(`${calendarApi}/ai`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,prompt:q,previous})});
       const j=await r.json();if(!r.ok)throw new Error(j.error);
       if(stamp!==epoch.current)return;
       setMessages(old=>[...old,{text:j.message,side:'ai'}]);
@@ -170,7 +171,7 @@ export function OpsBoard({displayName,canEdit}:{displayName:string;canEdit:boole
   return <main className={`${css.shell} ${compact?css.compactChrome:''}`}>
     <header className={css.top}>
       <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
-      <div className={css.account}><span>{displayName}</span><button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button></div>
+      <div className={css.account}><span>{displayName}</span>{journalMode?<a className={css.ghost} href='/reservations'>До журналу</a>:<button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button>}</div>
     </header>
     {signOutError&&<p className={css.error} role="alert">{signOutError}</p>}
 

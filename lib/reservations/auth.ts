@@ -1,0 +1,36 @@
+import 'server-only';
+import { createHmac } from 'node:crypto';
+import { cookies,headers } from 'next/headers';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { getStaff,type Staff } from '@/lib/events/auth';
+import { journalHost } from './types';
+
+export const mobileCookie='__Host-pmaietok-staff';
+export const journalHostAllowed=()=>process.env.VERCEL_ENV!=='production'||headers().get('host')?.toLowerCase()===journalHost;
+
+export async function journalStaff(req?:Request):Promise<Staff|null> {
+  if(!journalHostAllowed())return null;
+  const token=cookies().get(mobileCookie)?.value;
+  if(req?.headers.has('authorization'))return getStaff(req,true);
+  if(!token)return getStaff(req);
+  // The app installs a host-only cookie in its private in-app browser. Validate
+  // its Supabase token and the current staff role on every request.
+  return getStaff(new Request('https://'+journalHost,{headers:{Authorization:'Bearer '+token}}),true);
+}
+export async function authenticateJournalCredentials(email:string,password:string) {
+  const response=await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL+'/auth/v1/token?grant_type=password',{
+    method:'POST',cache:'no-store',signal:AbortSignal.timeout(12000),
+    headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,'Content-Type':'application/json'},
+    body:JSON.stringify({email,password})
+  });
+  if(!response.ok)return null;
+  const session=await response.json();
+  if(typeof session.access_token!=='string'||typeof session.expires_in!=='number')return null;
+  const {data}=await createAdminClient().from('staff_roles').select('role,active')
+    .eq('email',String(session.user?.email||'').toLowerCase()).maybeSingle();
+  return data?.active!==false&&(data?.role==='admin'||data?.role==='superadmin')?session as {access_token:string;expires_in:number}:null;
+}
+export function journalActor(email:string) {
+  const hex=createHmac('sha256',process.env.SUPABASE_SERVICE_ROLE_KEY!).update('journal:'+email).digest('hex');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20,32)}`;
+}
