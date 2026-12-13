@@ -1,16 +1,16 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getCalendarUser, loadCalendar, loadCalendarRange, opsInput, opsJson } from '@/lib/ops/server';
-import { hotelNames, isoDate, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv, withoutLongDashes, type Room } from '@/lib/ops/types';
+import { addDays, hotelNames, isoDate, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv, withoutLongDashes, type Room } from '@/lib/ops/types';
 import { clarifyHotelReply, hotelOnlyReply, isClearlyOutsideHotel, isScopeDecision, scopeDecisions, scopeInstructions } from '@/lib/ops/ai-scope';
-import { assistantRange, availabilityReply, chooseVacantRoom, movementsReply, vacantRooms } from '@/lib/ops/availability';
+import { assistantRange, chooseVacantRoom, vacantRooms } from '@/lib/ops/availability';
+import { bookingDay, calendarAnswer, isReadMode, readModes } from '@/lib/ops/widgets';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=45;
 
 const str={type:['string','null']};
-const readModes=['other','availability','arrivals','departures','movements'] as const;
-const extractReadContext=`Для hotel_question чи read_follow_up визнач read_mode: availability для вільних номерів на весь період, arrivals для заїздів, departures для виїздів, movements для обох, other для решти. range_start та range_end у YYYY-MM-DD. range_end не входить до інтервалу; для одного дня це наступна дата, для вихідних без уточнення це субота до понеділка найближчих вихідних, для «включно» це наступна доба. Відносні дати рахуй від today, selected_day та open_month використовуй тільки якщо запит про них або для дня місяця без місяця. Якщо дати неоднозначні, поверни null. guest_count це ціла загальна кількість явно вказаних гостей, інакше null. Для інших класів використовуй other і null.`;
+const extractReadContext=`Для hotel_question чи read_follow_up визнач read_mode: bookings для переліку чинних бронювань на період, проживання, зайнятих номерів, пошуку за гостем або «хто живе», availability тільки для запиту вільних місць на весь період, arrivals для заїздів, departures для виїздів, movements для обох, other для решти. «Бронювання на сьогодні» завжди hotel_question, bookings. Пошук існуючого бронювання не є зміною. Якщо шукають конкретного гостя, guest_filter має бути точним іменем або прізвищем з тексту без відмінювання й пояснень, інакше null. Якщо для пошуку гостя не вказали дату, використовуй відкритий місяць. range_start та range_end у YYYY-MM-DD. range_end не входить до інтервалу; для одного дня це наступна дата, для вихідних без уточнення це субота до понеділка найближчих вихідних, для «включно» це наступна доба. Відносні дати рахуй від today, selected_day та open_month використовуй тільки якщо запит про них або для дня місяця без місяця. Якщо дати неоднозначні, поверни null. guest_count це ціла загальна кількість явно вказаних гостей, інакше null. Для інших класів використовуй other і null.`;
 const fields={
   action:{type:'string',enum:['book','edit','cancel','close','open','answer','clarify','out_of_scope']},
   message:{type:'string'}, target:str, room:{type:['integer','null']},
@@ -18,7 +18,8 @@ const fields={
   sharing:{type:['string','null'],enum:['private','women','men',null]},
   note:str, reopen:{type:['boolean','null']}, pick_room:{type:['boolean','null']}
 };
-const normalize=(a:string)=>a.normalize('NFKC').toLocaleLowerCase('uk').replace(/[’ʼ]/g,"'");
+// NFC preserves the room prefix №. NFKC expands it to the Latin letters No.
+const normalize=(a:string)=>a.normalize('NFC').toLocaleLowerCase('uk').replace(/[’ʼ]/g,"'");
 const escapePattern=(a:string)=>a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 function unitPattern(name:string) {
   const title=normalize(name.trim()).replace(/\s+/gu,' ');
@@ -80,10 +81,11 @@ export async function POST(req:Request) {
     const previousCandidate=prev&&!isClearlyOutsideHotel(prev)?prev:undefined;
     const today=todayKyiv();
     const selectedDay=isoDate(body.day)&&body.day.startsWith(body.month)?body.day:undefined;
-    const scope=await structured(key,model,{
+    const day=bookingDay(prompt,today);
+    const scope=day?{decision:'hotel_question',read_mode:'bookings',range_start:day,range_end:addDays(day,1),guest_count:null,guest_filter:null}:await structured(key,model,{
       name:'hotel_ops_scope',instructions:scopeInstructions+'\n'+extractReadContext,
       input:{request:prompt,previous_request:previousCandidate,today,selected_day:selectedDay,open_month:body.month},
-      properties:{decision:{type:'string',enum:scopeDecisions},read_mode:{type:'string',enum:readModes},range_start:str,range_end:str,guest_count:{type:['integer','null']}},timeout:9000,tokens:240
+      properties:{decision:{type:'string',enum:scopeDecisions},read_mode:{type:'string',enum:readModes},range_start:str,range_end:str,guest_filter:str,guest_count:{type:['integer','null']}},timeout:9000,tokens:240
     });
     const {decision}=scope;
     if(!isScopeDecision(decision)) throw new Error('OPS_SCOPE_FORMAT');
@@ -94,18 +96,25 @@ export async function POST(req:Request) {
     const previous=isFollowUp?previousCandidate:undefined;
     const inputText=normalize(`${previous||''} ${prompt}`);
     const mode=scope.read_mode;
-    if(!canPropose&&(mode==='availability'||mode==='arrivals'||mode==='departures'||mode==='movements')) {
+    if(!canPropose&&isReadMode(mode)) {
       const range=assistantRange(scope.range_start,scope.range_end);
       if(!range)return opsJson({message:'Вкажіть точні дати. AI може перевірити до 92 ночей за раз.',proposal:null,scope:'hotel'});
-      const rangeCalendar=await loadCalendarRange(body.hotel,range.start,range.end,mode!=='availability');
-      const matches=new Set(rangeCalendar.rooms.filter(r=>mentionsRoom(r,inputText)).map(r=>r.number));
-      const onlyRooms=matches.size?matches:undefined;
-      const maxGuests=20;
+      const rangeCalendar=await loadCalendarRange(body.hotel,range.start,range.end,mode==='departures'||mode==='movements');
+      const roomFilter=(text:string)=>{
+        const matches=new Set(rangeCalendar.rooms.filter(r=>mentionsRoom(r,text)).map(r=>r.number));
+        const explicit=/(?:№\s*|(?:номер(?:і|а|у)?|будиноч(?:ок|ка|ку|ком))\s+)\d/u.test(text);
+        return matches.size||explicit?matches:undefined;
+      };
+      const onlyRooms=roomFilter(normalize(prompt))??roomFilter(inputText);
       const guests=typeof scope.guest_count==='number'&&Number.isInteger(scope.guest_count)&&scope.guest_count>0 ? scope.guest_count : 1;
-      const message=mode==='availability'
-        ?guests>maxGuests?'Для такої групи вкажіть, на скільки окремих номерів її потрібно розподілити.':availabilityReply(body.hotel,rangeCalendar,range,guests,onlyRooms)
-        :movementsReply(body.hotel,rangeCalendar,range,mode,onlyRooms);
-      return opsJson({message:withoutLongDashes(message),proposal:null,scope:'hotel'});
+      // getCalendarUser maps only journal superadmins to editors on the reservations endpoint.
+      // Require a verified mobile bearer too, not a PIN editor or web cookie session.
+      const withWidget=body.widgets===true&&'restricted' in user&&user.restricted===false
+        &&new URL(req.url).pathname==='/api/reservations/calendar/ai'
+        &&/^Bearer \S+$/i.test(req.headers.get('authorization')||'');
+      const answer=calendarAnswer({hotel:body.hotel,mode,calendar:rangeCalendar,range,include:onlyRooms,
+        count:guests,text:inputText,guestFilter:scope.guest_filter,withWidget});
+      return opsJson({...answer,message:withoutLongDashes(answer.message),proposal:null,scope:'hotel'});
     }
     const calendar=await loadCalendar(body.hotel,body.month);
     // Compare surnames locally. Do not pass the guest registry, notes, web booking IDs, or user emails to the model.
