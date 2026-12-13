@@ -3,7 +3,7 @@ import { getCalendarUser, loadCalendar, loadCalendarRange, opsInput, opsJson } f
 import { addDays, hotelNames, isoDate, isHotel, monthValid, normalizeChange, roomLabel, todayKyiv, withoutLongDashes, type Room } from '@/lib/ops/types';
 import { clarifyHotelReply, hotelOnlyReply, isClearlyOutsideHotel, isScopeDecision, scopeDecisions, scopeInstructions } from '@/lib/ops/ai-scope';
 import { assistantRange, chooseVacantRoom, vacantRooms } from '@/lib/ops/availability';
-import { bookingDay, calendarAnswer, isReadMode, readModes } from '@/lib/ops/widgets';
+import { bookingDay, calendarAnswer, isReadMode, parseVoiceRead, readModes } from '@/lib/ops/widgets';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -66,6 +66,15 @@ export async function POST(req:Request) {
   if(user.role!=='editor') return opsJson({error:'AI-чат доступний лише в режимі редагування.'},403);
   const body=await opsInput(req,8192);
   if(!body||typeof body.prompt!=='string'||body.prompt.trim().length<2||body.prompt.length>1500||!isHotel(body.hotel)||!monthValid(body.month)) return opsJson({error:'Вкажіть запит, готель і місяць.'},400);
+  // getCalendarUser maps only journal superadmins to editors on this route.
+  // journalStaff validates the bearer when present, with no fallback to a PIN or cookie.
+  const withWidget=body.widgets===true&&'restricted' in user&&user.restricted===false
+    &&new URL(req.url).pathname==='/api/reservations/calendar/ai'
+    &&/^Bearer \S+$/i.test(req.headers.get('authorization')||'');
+  const hasVoiceRead=Object.hasOwn(body,'voice_read');
+  if(hasVoiceRead&&!withWidget) return opsJson({error:'Потрібен доступ до голосового режиму.'},403);
+  const voice=hasVoiceRead?parseVoiceRead(body.voice_read):null;
+  if(hasVoiceRead&&!voice) return opsJson({error:'Уточніть тип запиту, дати або умови пошуку.'},400);
   const prompt=body.prompt.trim();
   if(isClearlyOutsideHotel(prompt)) return opsJson({message:hotelOnlyReply,proposal:null,scope:'outside'});
   const key=process.env.OPENAI_API_KEY;
@@ -81,8 +90,9 @@ export async function POST(req:Request) {
     const previousCandidate=prev&&!isClearlyOutsideHotel(prev)?prev:undefined;
     const today=todayKyiv();
     const selectedDay=isoDate(body.day)&&body.day.startsWith(body.month)?body.day:undefined;
-    const day=bookingDay(prompt,today);
-    const scope=day?{decision:'hotel_question',read_mode:'bookings',range_start:day,range_end:addDays(day,1),guest_count:null,guest_filter:null}:await structured(key,model,{
+    const day=voice?undefined:bookingDay(prompt,today,body.hotel);
+    const direct=voice??(day?{mode:'bookings' as const,range:{start:day,end:addDays(day,1)},room:undefined,guest:undefined,count:1}:null);
+    const scope=direct?{decision:'hotel_question',read_mode:direct.mode,range_start:direct.range.start,range_end:direct.range.end,guest_count:direct.count,guest_filter:direct.guest}:await structured(key,model,{
       name:'hotel_ops_scope',instructions:scopeInstructions+'\n'+extractReadContext,
       input:{request:prompt,previous_request:previousCandidate,today,selected_day:selectedDay,open_month:body.month},
       properties:{decision:{type:'string',enum:scopeDecisions},read_mode:{type:'string',enum:readModes},range_start:str,range_end:str,guest_filter:str,guest_count:{type:['integer','null']}},timeout:9000,tokens:240
@@ -94,26 +104,30 @@ export async function POST(req:Request) {
     if(decision==='clarify'||(isFollowUp&&!previousCandidate)) return opsJson({message:clarifyHotelReply,proposal:null,scope:'clarify'});
     const canPropose=decision==='booking_change'||decision==='change_follow_up';
     const previous=isFollowUp?previousCandidate:undefined;
-    const inputText=normalize(`${previous||''} ${prompt}`);
+    // A voice tool already resolved the request. Do not treat its surrounding
+    // explanation, a prior room, or "прізвище гостя не названо" as a filter.
+    const inputText=direct?(direct.guest??''):normalize(`${previous||''} ${prompt}`);
     const mode=scope.read_mode;
     if(!canPropose&&isReadMode(mode)) {
       const range=assistantRange(scope.range_start,scope.range_end);
       if(!range)return opsJson({message:'Вкажіть точні дати. AI може перевірити до 92 ночей за раз.',proposal:null,scope:'hotel'});
-      const rangeCalendar=await loadCalendarRange(body.hotel,range.start,range.end,mode==='departures'||mode==='movements');
+      const departures=mode==='departures'||mode==='movements';
+      // Keep online guest names out of the model, ordinary room lists and web chat.
+      const includeWebNames=withWidget&&voice?.guest!==undefined;
+      const rangeCalendar=includeWebNames
+        ?await loadCalendarRange(body.hotel,range.start,range.end,departures,true)
+        :await loadCalendarRange(body.hotel,range.start,range.end,departures);
       const roomFilter=(text:string)=>{
         const matches=new Set(rangeCalendar.rooms.filter(r=>mentionsRoom(r,text)).map(r=>r.number));
         const explicit=/(?:№\s*|(?:номер(?:і|а|у)?|будиноч(?:ок|ка|ку|ком))\s+)\d/u.test(text);
         return matches.size||explicit?matches:undefined;
       };
-      const onlyRooms=roomFilter(normalize(prompt))??roomFilter(inputText);
+      if(direct?.room!==undefined&&!rangeCalendar.rooms.some(r=>r.number===direct.room))
+        return opsJson({message:'У цьому готелі немає такого номера. Уточніть номер або будиночок.',proposal:null,scope:'clarify'});
+      const onlyRooms=direct?(direct.room===undefined?undefined:new Set([direct.room])):roomFilter(normalize(prompt))??roomFilter(inputText);
       const guests=typeof scope.guest_count==='number'&&Number.isInteger(scope.guest_count)&&scope.guest_count>0 ? scope.guest_count : 1;
-      // getCalendarUser maps only journal superadmins to editors on the reservations endpoint.
-      // Require a verified mobile bearer too, not a PIN editor or web cookie session.
-      const withWidget=body.widgets===true&&'restricted' in user&&user.restricted===false
-        &&new URL(req.url).pathname==='/api/reservations/calendar/ai'
-        &&/^Bearer \S+$/i.test(req.headers.get('authorization')||'');
       const answer=calendarAnswer({hotel:body.hotel,mode,calendar:rangeCalendar,range,include:onlyRooms,
-        count:guests,text:inputText,guestFilter:scope.guest_filter,withWidget});
+        count:guests,text:inputText,guestFilter:scope.guest_filter,withWidget,includeWebNames});
       return opsJson({...answer,message:withoutLongDashes(answer.message),proposal:null,scope:'hotel'});
     }
     const calendar=await loadCalendar(body.hotel,body.month);
