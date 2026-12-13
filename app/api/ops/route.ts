@@ -1,5 +1,6 @@
 import { getCalendarUser, loadCalendar, opsErrors, opsInput, opsJson } from '@/lib/ops/server';
 import { isHotel, monthValid, normalizeChange, uuidPattern } from '@/lib/ops/types';
+import { notifyCalendarChange } from '@/lib/ops/notifications';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic='force-dynamic';
@@ -31,5 +32,6 @@ export async function POST(req:Request) {
     const friendly=opsErrors[error.message];
     return opsJson({error:friendly||'Не вдалося зберегти зміни. Спробуйте ще раз.'},friendly?409:503);
   }
+  await notifyCalendarChange(body.requestId,body.hotel,change);
   return opsJson({result:data});
 }

@@ -36,14 +36,19 @@ export async function opsInput(req:Request,maxBytes=24576):Promise<Record<string
 }
 
 export async function loadCalendar(hotel:Hotel,month:string): Promise<Calendar> {
-  const start=`${month}-01`,end=`${moveMonth(month,1)}-01`;
+  return loadCalendarRange(hotel,`${month}-01`,`${moveMonth(month,1)}-01`);
+}
+
+export async function loadCalendarRange(hotel:Hotel,start:string,end:string,includeDepartures=false): Promise<Calendar> {
   const db=createAdminClient();
+  const endFilter=includeDepartures?'gte':'gt';
   const [catalog,stays,web]=await Promise.all([
     db.from('ops_rooms').select('hotel,number,description,capacity,display_name').eq('hotel',hotel).order('number'),
-    db.from('ops_entries').select('id,room,check_in,check_out,kind,guests,note,sharing,version').eq('hotel',hotel).eq('status','active').lt('check_in',end).gt('check_out',start).order('check_in'),
-    hotel==='manor'?db.from('room_bookings').select('id,room,check_in,check_out').eq('status','active').lt('check_in',end).gt('check_out',start):null
+    db.from('ops_entries').select('id,room,check_in,check_out,kind,guests,note,sharing,version').eq('hotel',hotel).eq('status','active').lt('check_in',end).filter('check_out',endFilter,start).order('check_in'),
+    hotel==='manor'?db.from('room_bookings').select('id,room,check_in,check_out').eq('status','active').lt('check_in',end).filter('check_out',endFilter,start):null
   ]);
   if(catalog.error||stays.error||web?.error) throw new Error('OPS_READ');
+  if((stays.data?.length||0)>=1000||(web?.data?.length||0)>=1000) throw new Error('OPS_RANGE_LIMIT');
   const rooms=catalog.data||[];
   const webBookings:Entry[]=(web?.data||[]).map(r=>({
     id:r.id,room:r.room,check_in:r.check_in,check_out:r.check_out,kind:'booking',origin:'web',guests:['Веб-бронювання'],note:'Змінюється у панелі онлайн-бронювань.',sharing:'private',version:0
