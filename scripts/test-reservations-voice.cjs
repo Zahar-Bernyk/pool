@@ -79,7 +79,7 @@ async function check(status, body=base, extra={}) {
   const expires_at = Math.floor(Date.now()/1000)+60;
   const ok = {value:'ek_fixture',expires_at,session:{instructions:'private-detail'}};
   remote = ()=>Response.json(ok);
-  assert.deepEqual(await check(200),{value:ok.value,expires_at,model:'gpt-realtime'});
+  assert.deepEqual(await check(200),{value:ok.value,expires_at,model:'gpt-realtime-2.1'});
   assert.deepEqual(rpcCalls.at(-1),['ops_take_ai_slot',{p_actor:journalActor(email)}]);
   const call = calls[0];
   assert.equal(call.url,'https://api.openai.com/v1/realtime/client_secrets');
@@ -90,7 +90,7 @@ async function check(status, body=base, extra={}) {
   const {expires_after,session:s} = JSON.parse(call.body);
   assert.deepEqual(expires_after,{anchor:'created_at',seconds:60});
   assert.equal(s.type,'realtime');
-  assert.equal(s.model,'gpt-realtime');
+  assert.equal(s.model,'gpt-realtime-2.1');
   assert.deepEqual(s.output_modalities,['audio']);
   assert.match(s.instructions,/Підгорецький Маєток/);
   assert.match(s.instructions,/2026-12-13/);
@@ -104,12 +104,12 @@ async function check(status, body=base, extra={}) {
   assert.deepEqual(input.format,{type:'audio/pcm',rate:24000});
   assert.deepEqual(output.format,input.format);
   assert.equal(output.voice,'marin');
-  assert.deepEqual(input.transcription,{model:'gpt-4o-mini-transcribe',language:'uk'});
+  assert.deepEqual(input.transcription,{model:'gpt-transcribe',language:'uk'});
   assert.equal(input.turn_detection.type,'server_vad');
   assert.equal(input.turn_detection.create_response,true);
   assert.equal(input.turn_detection.interrupt_response,true);
-  env.OPS_REALTIME_MODEL='gpt-realtime-mini';
-  assert.equal((await check(200,{...base,hotel:'opal'})).model,'gpt-realtime-mini');
+  env.OPS_REALTIME_MODEL='gpt-realtime-2.1-mini';
+  assert.equal((await check(200,{...base,hotel:'opal'})).model,'gpt-realtime-2.1-mini');
   assert.match(calls.at(-1).body,/Опал/);
   remote=()=>Response.json({error:'private-detail'},{status:401}); await check(503);
   remote=()=>{throw Error('private-detail')}; await check(503);
