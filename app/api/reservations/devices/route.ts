@@ -12,7 +12,7 @@ export const runtime='nodejs';
 const failure = () => opsJson({error:'Не вдалося оновити сповіщення. Спробуйте ще раз.'},503);
 const busy = () => opsJson({error:'Забагато перевірок. Спробуйте за хвилину.'},429);
 
-async function testDevice(token: string, email: string) {
+async function testDevice(token: string, email: string, testId?: string) {
   const db = createAdminClient();
   const device = await db.from('ops_push_devices').select('token')
     .eq('token',token).eq('staff_email',email)
@@ -28,7 +28,7 @@ async function testDevice(token: string, email: string) {
   if (quota.error || typeof quota.data !== 'boolean') return failure();
   if (!quota.data) return busy();
 
-  const report = await pushToTokens([token], 'PMaietok', 'Тестове сповіщення. Цей пристрій підключено.');
+  const report = await pushToTokens([token], 'PMaietok', 'Тестове сповіщення. Цей пристрій підключено.', {destination:'test',testId});
   if (report.accepted === 1) return opsJson({ok:true});
   if (report.invalid.length) {
     await removeExpired(db,report);
@@ -49,11 +49,13 @@ async function changeDevice(req: Request, remove: boolean) {
     const token = typeof input?.token === 'string' ? input.token.trim().toLowerCase() : '';
     if (!input || !/^[0-9a-f]{32,200}$/.test(token) ||
         (Object.hasOwn(input,'test') && (remove || typeof input.test !== 'boolean')) ||
-        Object.keys(input).some(key => key !== 'token' && key !== 'test')) {
+        (input.testId !== undefined && (input.test !== true || typeof input.testId !== 'string' ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.testId))) ||
+        Object.keys(input).some(key => !['token','test','testId'].includes(key))) {
       return opsJson({error:'Некоректна реєстрація пристрою.'},400);
     }
     const email = staff.email.toLowerCase();
-    if (input.test === true) return await testDevice(token,email);
+    if (input.test === true) return await testDevice(token,email,input.testId as string | undefined);
 
     const db = createAdminClient();
     const result = remove
