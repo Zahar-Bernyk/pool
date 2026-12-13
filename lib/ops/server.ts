@@ -39,19 +39,26 @@ export async function loadCalendar(hotel:Hotel,month:string): Promise<Calendar> 
   return loadCalendarRange(hotel,`${month}-01`,`${moveMonth(month,1)}-01`);
 }
 
-export async function loadCalendarRange(hotel:Hotel,start:string,end:string,includeDepartures=false): Promise<Calendar> {
+// includeWebNames is solely for matching a staff member's explicit guest query
+// on the server. Never use the enriched calendar for a model or client response.
+export async function loadCalendarRange(hotel:Hotel,start:string,end:string,includeDepartures=false,includeWebNames=false): Promise<Calendar> {
   const db=createAdminClient();
   const endFilter=includeDepartures?'gte':'gt';
+  const website = hotel!=='manor'?null:includeWebNames
+    ?db.from('room_bookings').select('id,room,check_in,check_out,name')
+    :db.from('room_bookings').select('id,room,check_in,check_out');
   const [catalog,stays,web]=await Promise.all([
     db.from('ops_rooms').select('hotel,number,description,capacity,display_name').eq('hotel',hotel).order('number'),
     db.from('ops_entries').select('id,room,check_in,check_out,kind,guests,note,sharing,version').eq('hotel',hotel).eq('status','active').lt('check_in',end).filter('check_out',endFilter,start).order('check_in'),
-    hotel==='manor'?db.from('room_bookings').select('id,room,check_in,check_out').eq('status','active').lt('check_in',end).filter('check_out',endFilter,start):null
+    website?.eq('status','active').lt('check_in',end).filter('check_out',endFilter,start)
   ]);
   if(catalog.error||stays.error||web?.error) throw new Error('OPS_READ');
   if((stays.data?.length||0)>=1000||(web?.data?.length||0)>=1000) throw new Error('OPS_RANGE_LIMIT');
   const rooms=catalog.data||[];
   const webBookings:Entry[]=(web?.data||[]).map(r=>({
-    id:r.id,room:r.room,check_in:r.check_in,check_out:r.check_out,kind:'booking',origin:'web',guests:['Веб-бронювання'],note:'Змінюється у панелі онлайн-бронювань.',sharing:'private',version:0
+    id:r.id,room:r.room,check_in:r.check_in,check_out:r.check_out,kind:'booking',origin:'web',
+    guests:includeWebNames?('name' in r && typeof r.name==='string'?[r.name]:[]):['Веб-бронювання'],
+    note:'Змінюється у панелі онлайн-бронювань.',sharing:'private',version:0
   }));
   return {rooms,entries:[...(stays.data||[]) as Entry[],...webBookings],aiEnabled:Boolean(process.env.OPENAI_API_KEY)};
 }

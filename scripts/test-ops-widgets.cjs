@@ -21,13 +21,21 @@ const calendar={
   ],
   aiEnabled:true,
 };
+const opal={
+  rooms:[{...room(1,1),hotel:'opal'}],
+  entries:[stay(1,start,end,'Пробна Марʼяна')],
+  aiEnabled:true,
+};
 const mobile='/api/reservations/calendar/ai';
 let role='editor', user=true, mode='availability', filter=null, count=null, asked=[], rangeCalls=[];
+let quota=true, quotaCalls=0;
 const mappings={
-  '@/lib/supabase/admin':{createAdminClient:()=>({rpc:async()=>({data:true})})},
+  '@/lib/supabase/admin':{createAdminClient:()=>({rpc:async name=>{
+    assert.equal(name,'ops_take_ai_slot'); quotaCalls++; return {data:quota};
+  }})},
   '@/lib/ops/server':{
     getCalendarUser:async r=>user ? {id:'actor',role,...(new URL(r.url).pathname===mobile?{restricted:role!=='editor'}:{})} : null,
-    loadCalendarRange:async(...args)=>{rangeCalls.push(args);return calendar},
+    loadCalendarRange:async(...args)=>{rangeCalls.push(args);return args[0]==='opal'?opal:calendar},
     opsInput:async r=>r.json(),
     opsJson:(body,status=200)=>Response.json(body,{status}),
   },
@@ -58,10 +66,10 @@ function load(file){
 const {POST}=load('app/api/ops/ai/route.ts');
 const {bookingDay,calendarAnswer}=load('lib/ops/widgets.ts');
 const {todayKyiv,addDays}=load('lib/ops/types.ts');
-async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200}={}){
+async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200,body={}}={}){
   const res=await POST(new Request('https://example.test'+path,{
     method:'POST',headers:bearer?{authorization:'Bearer fixture'}:{},
-    body:JSON.stringify({hotel,month:'2026-12',day:start,prompt,widgets}),
+    body:JSON.stringify({hotel,month:'2026-12',day:start,prompt,widgets,...body}),
   }));
   assert.equal(res.status,status);
   const data=await res.json();
@@ -70,19 +78,83 @@ async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200}
   return data;
 }
 (async()=>{
-  for(const text of ['Бронювання на сьогодні','Покажи всі бронювання на сьогодні!','Які є бронювання сьогодні?']){
+  const oldVoice='Користувач звернувся усно: «перевір бронювання підгорецькому маєтку на сьогодні». Контекст: сьогодні в Києві 2026-12-13. У шахматці вибрана дата 2026-12-13. Ідентифікатор бронювання, прізвище гостя чи номер не названо.';
+  const oldRetry='Повторний запит користувача: потрібно перевірити всі бронювання на сьогодні у «Підгорецькому маєтку». Контекст: сьогодні в Києві 2026-12-13. Попередня спроба повернула помилку для номера 22.';
+  for(const text of ['Бронювання на сьогодні','Покажи всі бронювання на сьогодні!','Які є бронювання сьогодні?',
+    'Перевір бронювання підгорецькому маєтку на сьогодні','Покажи список усіх бронювань на сьогодні',
+    'Перевір бронювання в Опалі на сьогодні.',oldVoice,oldRetry]){
     assert.equal(bookingDay(text,start),start);
   }
+  assert.equal(bookingDay('Покажи бронювання в Опалі на сьогодні',start,'manor'),undefined);
+  assert.equal(bookingDay(oldVoice,start,'opal'),undefined);
+  assert.equal(bookingDay('Перевір бронювання на 2026-12-13',end),start);
+  assert.equal(bookingDay('Перевір бронювання на 2026-02-31',end),undefined);
   assert.equal(bookingDay('Броні на завтра',start),end);
   assert.equal(bookingDay('Бронювання на завтра','2026-12-31'),'2027-01-01');
-  for(const text of ['Скасуй бронювання на сьогодні','Вільні номери на сьогодні','Погода та бронювання на сьогодні']){
+  for(const text of ['Скасуй бронювання на сьогодні','Вільні номери на сьогодні','Погода та бронювання на сьогодні',
+    'Перевір бронювання Підгорецькому маєтку для Проба на сьогодні', 'Перевір бронювання №23 на сьогодні',
+    oldVoice.replace('перевір','скасуй'),oldVoice.replace('бронювання підгорецькому','бронювання Проба підгорецькому')]){
     assert.equal(bookingDay(text,start),undefined);
   }
   const today=await request('Бронювання на сьогодні');
   assert.equal(today.widget.kind,'bookings');
   assert.equal(today.widget.start,todayKyiv());
   assert.equal(today.widget.end,addDays(todayKyiv(),1));
+  for(const text of [oldVoice, oldRetry]) {
+    const reply=await request(text,{body:{previous:'Знайди бронювання Проба в номері 22'}});
+    assert.deepEqual(reply.widget,today.widget);
+  }
   assert.equal(asked.length,0);
+  const direct={mode:'bookings',start,end};
+  const read=async(change={},prompt=oldVoice)=>request(prompt,{body:{
+    voice_read:{...direct,...change},previous:'Прізвище Проба, номер 22'
+  }});
+  const all=await read({},oldRetry);
+  assert.equal(all.proposal,null);
+  assert.equal(quotaCalls,4);
+  assert.deepEqual(rangeCalls.at(-1),[hotel,start,end,false]);
+  assert.deepEqual(all.widget.items.map(i=>i.room),[22,23,25]);
+  assert.deepEqual(all.widget.items[2].guests,[]);
+  assert.equal(all.widget.items[2].id,undefined);
+  assert.deepEqual((await read({guest:'Проба Олена'})).widget.items.map(i=>i.room),[22]);
+  assert.equal((await read({guest:'Проба Іван'})).widget.total,0);
+  const web=await read({guest:'WebContact'});
+  assert.deepEqual(rangeCalls.at(-1),[hotel,start,end,false,true]);
+  assert.deepEqual(web.widget.items,[all.widget.items[2]]);
+  assert.doesNotMatch(JSON.stringify(web),/WebContact|88888888|SECRET_NOTE/);
+  assert.equal((await read({room:23,guest:'Проба'})).widget.total,0);
+  assert.deepEqual((await read({room:23})).widget.items.map(i=>i.room),[23]);
+  assert.equal((await read({room:99})).scope,'clarify');
+  assert.deepEqual((await read({mode:'arrivals'})).widget.items.map(i=>i.room),[23,25]);
+  assert.deepEqual((await read({mode:'departures'})).widget.items.map(i=>i.room),[21]);
+  assert.deepEqual(rangeCalls.at(-1),[hotel,start,end,true]);
+  assert.equal((await read({mode:'movements'})).widget.total,3);
+  assert.deepEqual((await read({mode:'availability',count:3})).widget.items.map(i=>i.room),[901]);
+  assert.equal((await read({mode:'availability',room:901})).widget.items[0].label,'Будиночок 1');
+  const opalMatch=await request('Знайди гостю',{body:{hotel:'opal',voice_read:{...direct,room:1,guest:'Мар’яна'}}});
+  assert.equal(opalMatch.widget.hotel,'opal');
+  assert.deepEqual(opalMatch.widget.items.map(i=>i.room),[1]);
+  assert.doesNotMatch(opalMatch.message,/Мар.яна|Пробна/);
+  assert.equal((await request('Покажи номер',{body:{hotel:'opal',voice_read:{...direct,room:901}}})).scope,'clarify');
+  const before=rangeCalls.length;
+  for(const invalid of [null,false,[],{},'bookings',{...direct,mode:'edit'},{...direct,mode:'other'},
+    {...direct,start:end},{...direct,end:'2027-04-01'},{...direct,start:'2026-02-30'},
+    {...direct,room:null},{...direct,room:'23'},{...direct,room:0},{...direct,room:2.5},
+    {...direct,count:1},{...direct,mode:'availability',count:0},{...direct,mode:'availability',count:21},
+    {...direct,mode:'availability',guest:'Проба'},{...direct,guest:['Проба']},{...direct,guest:'   '},
+    {...direct,guest:'*'},{...direct,guest:null},{...direct,guest:'Проба, №22'},
+    {...direct,hotel:'opal'},{...direct,action:'cancel'}]){
+    await request('Створи бронювання',{body:{voice_read:invalid},status:400});
+  }
+  for (const opts of [{path:'/api/ops/ai'},{bearer:false},{widgets:false}]) {
+    await request('Бронювання',{...opts,body:{voice_read:direct},status:403});
+  }
+  role='viewer';await request('Бронювання',{body:{voice_read:direct},status:403});role='editor';
+  user=false;await request('Бронювання',{body:{voice_read:direct},status:401});user=true;
+  quota=false;await request('Бронювання',{body:{voice_read:direct},status:429});quota=true;
+  assert.equal((await read({},'Покажи бронювання та погоду')).scope,'outside');
+  assert.equal(asked.length,0);
+  assert.equal(rangeCalls.length,before);
   const free=await request('Які номери вільні?');
   assert.deepEqual(free.widget.items.map(x=>x.room),[21,901]);
   assert.deepEqual(free.widget.items[1],{kind:'free',room:901,label:'Будиночок 1',layout:'Два ліжка',capacity:3,
@@ -116,6 +188,9 @@ async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200}
   mode='departures'; assert.equal((await request('Виїзди')).widget.total,1);
   mode='bookings'; filter='Проба';
   assert.deepEqual((await request('Покажи бронювання Проба')).widget.items.map(x=>x.room),[22]);
+  assert.deepEqual(rangeCalls.at(-1),[hotel,start,end,false]);
+  assert.equal(calendarAnswer({hotel,mode,calendar,range:{start,end},text:'WebContact',
+    guestFilter:'WebContact',count:1,withWidget:true}).widget.total,0);
   filter='Неіснуючий';
   assert.equal((await request('Бронювання Неіснуючий')).widget.total,0);
   assert.equal((await request('Бронювання за прізвищем Інший')).widget.total,0);

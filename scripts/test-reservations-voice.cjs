@@ -42,7 +42,9 @@ function load(file) {
 const {POST} = load(resolve(__dirname,'../app/api/reservations/calendar/voice/route.ts'));
 const {journalActor} = load(resolve(__dirname,'../lib/reservations/auth.ts'));
 const {journalHost:host} = load(resolve(__dirname,'../lib/reservations/types.ts'));
+const {todayKyiv,addDays} = load(resolve(__dirname,'../lib/ops/types.ts'));
 const base = {hotel:'manor', day:'2026-12-13'};
+const v2 = {...base, version:'2'};
 async function check(status, body=base, extra={}) {
   req = new Request('https://'+host+'/api/reservations/calendar/voice',{
     method:'POST',body:JSON.stringify(body),
@@ -65,14 +67,18 @@ async function check(status, body=base, extra={}) {
   await check(401,base,{authorization:'',cookie:'staff-session=test'});
   await check(401,base,{authorization:'Bearer invalid'});
   active=false; await check(401); active=true;
-  role='admin'; await check(403); role='superadmin';
+  role='admin'; await check(403); await check(403,v2); role='superadmin';
   await check(400,{...base,day:'2026-02-29'});
   await check(400,{...base,hotel:'other'});
   await check(400,{...base,session:{instructions:'override'}});
+  for(const version of [null,2,'1','3',{},'2 ']) await check(400,{...base,version});
+  await check(400,{...v2,tools:[]});
+  await check(400,{...v2,hotel:'other'});
+  await check(400,{...v2,day:'2026-02-29'});
   await check(400,{...base,day:'x'.repeat(2050)});
   env.OPENAI_API_KEY=''; await check(503); env.OPENAI_API_KEY='sk-test';
   assert.equal(rpcCalls.length,0);
-  quota={data:false};await check(429);
+  quota={data:false};await check(429);await check(429,v2);
   quota={error:{message:'private-detail'}};await check(503);
   quota={data:true};
   assert.equal(calls.length,0);
@@ -95,6 +101,8 @@ async function check(status, body=base, extra={}) {
   assert.match(s.instructions,/Підгорецький Маєток/);
   assert.match(s.instructions,/2026-12-13/);
   assert.match(s.instructions,/hotel_request/);
+  assert.doesNotMatch(s.instructions,/hotel_lookup/);
+  assert.match(s.instructions,/лише українською/);
   assert.equal(s.tools.length,1);
   assert.equal(s.tools[0].name,'hotel_request');
   assert.deepEqual(s.tools[0].parameters.required,['prompt']);
@@ -108,6 +116,42 @@ async function check(status, body=base, extra={}) {
   assert.equal(input.turn_detection.type,'server_vad');
   assert.equal(input.turn_detection.create_response,true);
   assert.equal(input.turn_detection.interrupt_response,true);
+  assert.equal(input.turn_detection.silence_duration_ms,500);
+  assert.equal(input.turn_detection.prefix_padding_ms,300);
+
+  // The new app must be able to ask for a full day without inadvertently passing
+  // a guest, room or party size. Today's date is independent of the selected month.
+  assert.deepEqual(await check(200,v2),{value:ok.value,expires_at,model:'gpt-realtime-2.1'});
+  const structured=JSON.parse(calls.at(-1).body).session;
+  assert.deepEqual(structured.audio,s.audio);
+  assert.deepEqual(structured.output_modalities,['audio']);
+  assert.match(structured.instructions,/лише українською/);
+  assert.match(structured.instructions,/hotel_lookup/);
+  const day=todayKyiv();
+  assert.ok(structured.instructions.includes(JSON.stringify({mode:'bookings',start:day,end:addDays(day,1)})));
+  assert.ok(structured.instructions.includes('2026-12-01 до 2027-01-01'));
+  assert.deepEqual(structured.tools.map(t=>t.name),['hotel_lookup','hotel_request']);
+  const [read,draft]=structured.tools;
+  assert.deepEqual(draft.parameters,s.tools[0].parameters);
+  assert.equal(read.type,'function');
+  assert.equal(read.parameters.additionalProperties,false);
+  assert.deepEqual(read.parameters.required,['mode','start','end']);
+  const shape=read.parameters.properties;
+  assert.deepEqual(Object.keys(shape).sort(),['count','end','guest','mode','room','start']);
+  assert.deepEqual(shape.mode.enum,['bookings','availability','arrivals','departures','movements']);
+  assert.equal(shape.start.type,'string');
+  assert.equal(shape.end.type,'string');
+  assert.equal(shape.guest.maxLength,100);
+  assert.deepEqual(shape.room.enum,[21,22,23,24,31,32,33,34,41,42,43,44,901,902,903]);
+  assert.equal(shape.room.type,'integer');
+  assert.equal(shape.count.type,'integer');
+  assert.equal(shape.count.minimum,1);
+  assert.equal(shape.count.maximum,20);
+  await check(200,{...v2,hotel:'opal',day:'2028-02-29'});
+  const opal=JSON.parse(calls.at(-1).body).session;
+  assert.deepEqual(opal.tools[0].parameters.properties.room.enum,[1,2,3,4,5,6,7]);
+  assert.ok(opal.instructions.includes('2028-02-01 до 2028-03-01'));
+  assert.doesNotMatch(calls.at(-1).body,/Бруніцький|Підгорецький Маєток|staff@example|mobile-test|sk-test/);
   env.OPS_REALTIME_MODEL='gpt-realtime-2.1-mini';
   assert.equal((await check(200,{...base,hotel:'opal'})).model,'gpt-realtime-2.1-mini');
   assert.match(calls.at(-1).body,/Опал/);
