@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { createHash } from 'node:crypto';
 import { generateEventCode } from '@/lib/events/code';
 import { EVENT_TYPES, VENUES } from '@/lib/events/filter';
@@ -77,7 +78,12 @@ export async function POST(req: Request) {
       const { error } = await db.from('event_bookings').insert({
         ...row, code: generateEventCode(), created_by_name: staff.fullName,
       });
-      if (!error) return opsJson({ id: row.id });
+      if (!error) {
+        if (row.status === 'confirmed') {
+          await notifyStaffActivity('Нову подію підтверджено', 'events', 'event:' + row.id + ':create', { day: row.event_date }).catch(() => {});
+        }
+        return opsJson({ id: row.id });
+      }
       if (error.code !== '23505') return failed();
       // Distinguish a repeated submission from a rare generated code collision.
       const existing = await db.from('event_bookings').select('*').eq('id', row.id).maybeSingle();

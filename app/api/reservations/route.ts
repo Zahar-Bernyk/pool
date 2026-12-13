@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { opsInput,opsJson } from '@/lib/ops/server';
 import { journalStaff } from '@/lib/reservations/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -103,11 +104,22 @@ export async function POST(req:Request) {
       const values={title,client_id:b.client_id,service_date:b.date,status:b.status,total_minor:total,note,changed_by:actor,updated_at:new Date().toISOString()};
       if(isId(b.id)) {
         if(!Number.isInteger(b.version)||Number(b.version)<1)return bad();
+        const prior=b.status==='cancelled'
+          ?await db.from('reservation_orders').select('status').eq('id',b.id).eq('version',b.version).maybeSingle()
+          :null;
         const r=await db.from('reservation_orders').update({...values,version:Number(b.version)+1}).eq('id',b.id).eq('version',b.version).select('id').maybeSingle();
         if(r.error)return failed();
+        if(r.data&&(b.status==='confirmed'||prior?.data?.status==='confirmed')) {
+          await notifyStaffActivity(b.status==='cancelled'?'Замовлення скасовано':'Замовлення оновлено',
+            'journal','order:'+r.data.id+':'+(Number(b.version)+1),{day:b.date}).catch(()=>{});
+        }
         return r.data?opsJson({id:r.data.id}):opsJson({error:'Замовлення вже змінили. Оновіть журнал.'},409);
       }
-      const r=await db.from('reservation_orders').upsert({id:b.requestId,...values},{onConflict:'id',ignoreDuplicates:true});
+      const r=await db.from('reservation_orders').upsert({id:b.requestId,...values},{onConflict:'id',ignoreDuplicates:true})
+        .select('id').maybeSingle();
+      if(!r.error&&r.data&&b.status==='confirmed') {
+        await notifyStaffActivity('Нове замовлення','journal','order:'+r.data.id+':1',{day:b.date}).catch(()=>{});
+      }
       return r.error?failed():opsJson({id:b.requestId});
     }
     if(!isId(b.id)||!isSource(b.source))return bad();

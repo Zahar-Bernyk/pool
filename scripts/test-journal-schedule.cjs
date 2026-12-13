@@ -20,6 +20,7 @@ const db=createClient('https://fixture.invalid','synthetic',{
   }}
 });
 const mocks={
+  '@/lib/ops/notifications':{notifyStaffActivity:async()=>assert.fail('Unexpected push')},
   '@/lib/ops/server':{opsJson:(data,status=200)=>Response.json(data,{status})},
   '@/lib/reservations/auth':{journalStaff:async()=>role?{role}:null},
   '@/lib/supabase/admin':{createAdminClient:()=>db},

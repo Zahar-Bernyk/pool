@@ -1,3 +1,5 @@
+import { editKey } from '@/app/api/reservations/activity-key';
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { getAdminEmail } from '@/lib/supabase/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -85,8 +87,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   if (Object.keys(patch).length === 0) return NextResponse.json({ ok: true, unchanged: true });
 
-  const { error } = await supabase.from('bookings').update(patch).eq('id', params.id);
+  const { data, error } = await supabase.from('bookings').update(patch).eq('id', params.id)
+    .select('id,status,manual,paid,date').maybeSingle();
   if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
 
+  if (data?.status === 'active' && (data.manual || data.paid)) {
+    await notifyStaffActivity('Оновлено бронювання басейну', 'pool', editKey('pool', data.id, patch), { day: data.date }).catch(() => {});
+  }
   return NextResponse.json({ ok: true });
 }

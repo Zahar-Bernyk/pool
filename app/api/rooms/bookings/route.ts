@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { getAdminEmail } from '@/lib/supabase/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -41,6 +42,10 @@ export async function POST(req: Request) {
   if (!result.ok) {
     const status = result.error === 'INVALID' ? 400 : 409;
     return NextResponse.json(result, { status });
+  }
+  if (result.booking.status === 'active' && (result.booking.manual || result.booking.paid)) {
+    await notifyStaffActivity('Нове бронювання номера', 'ops_calendar', 'room:' + result.booking.id + ':create',
+      { hotel: 'manor', day: result.booking.check_in }).catch(() => {});
   }
   return NextResponse.json(result);
 }

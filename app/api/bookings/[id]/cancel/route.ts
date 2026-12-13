@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAdminEmail } from '@/lib/supabase/auth';
@@ -10,11 +11,16 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const supabase = createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('bookings')
     .update({ status: 'cancelled' })
-    .eq('id', params.id);
+    .eq('id', params.id)
+    .eq('status', 'active')
+    .select('id,manual,paid,date').maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (data?.manual || data?.paid) {
+    await notifyStaffActivity('Бронювання басейну скасовано', 'pool', 'pool:' + data.id + ':cancel', { day: data.date }).catch(() => {});
+  }
   return NextResponse.json({ ok: true });
 }

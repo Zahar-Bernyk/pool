@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { getStaff } from '@/lib/events/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -116,5 +117,8 @@ export async function POST(req: Request) {
   const { data, error } = await supabase.from('event_bookings').insert(row).select().single();
   if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
 
+  if (data?.status === 'confirmed') {
+    await notifyStaffActivity('Нову подію підтверджено', 'events', 'event:' + data.id + ':create', { day: data.event_date }).catch(() => {});
+  }
   return NextResponse.json({ ok: true, booking: data });
 }
