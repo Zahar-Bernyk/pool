@@ -295,3 +295,24 @@
   .dialog .iconButton { width: 44px; min-height: 44px; }
   .dialog .fields { grid-template-columns: 1fr; }
 }
+
+.bulkDialog { width: min(760px, calc(100% - 20px)); max-height: calc(100dvh - 20px); overflow: auto; }
+.bulkDialog .dialogBody { display: grid; gap: 14px; }
+.bulkTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bulkTools select { min-width: 0; flex: 1 1 185px; min-height: 42px; padding: 7px; font: inherit; max-width: 100%; }
+.bulkLine { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 12px; }
+.bulkLine legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
+.bulkLine[aria-invalid=true] { border-color: #8b2929; }
+.bulkFields { display:grid; grid-template-columns: minmax(0, 1.3fr) 1fr 1fr; gap: 8px; }
+.bulkFields label { min-width: 0; }
+.photoTools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.photoTools input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.photoTools label { cursor: pointer; }
+.photoTools label:focus-within { outline: 2px solid; outline-offset: 2px; }
+.photoPreview { display: flex; align-items: center; gap: 8px; }
+.photoPreview img { max-width: 110px; max-height: 100px; border-radius: 7px; object-fit: contain; }
+@media (max-width: 570px) {
+  .bulkFields { grid-template-columns: 1fr 1fr; }
+  .bulkFields label:first-child { grid-column: 1 / -1; }
+  .bulkTools select { flex-basis: 100%; order: 1; }
+}
