@@ -4,9 +4,10 @@ import http2 from 'node:http2';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const appID = 'com.folditgroup.pmaietok';
-export type PushDestination = 'ops_calendar' | 'journal' | 'pool' | 'events';
+export type PushDestination = 'ops_calendar' | 'journal' | 'pool' | 'events' | 'shift' | 'test';
 export type PushOptions = {
   destination?: PushDestination;
+  testId?: string;
   collapseId?: string;
   hotel?: 'manor' | 'opal';
   day?: string;
@@ -111,7 +112,7 @@ export async function pushToTokens(tokens: string[], title: string, body: string
   const {collapseId, destination, hotel, day} = options;
   const payload = JSON.stringify({
     aps:{alert:{title,body},sound:'default',...(credentials.topic !== appID ? {badge:1} : destination==='ops_calendar' ? {'content-available':1} : {})},
-    destination, hotel, day,
+    destination, hotel, day, testId:destination === 'test' ? options.testId : undefined,
   });
   const alert = {ticket:credentials, payload, collapseId};
   for (let offset = 0; offset < unique.length; offset += 100) {
