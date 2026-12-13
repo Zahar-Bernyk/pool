@@ -53,8 +53,9 @@ type Selection={room:number;date:string};
 type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'};
 type Message={text:string;side:'you'|'ai'};
 
-export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,initialDay}:{displayName:string;canEdit:boolean;journalMode?:boolean;initialHotel?:Hotel;initialDay?:string}) {
+export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,initialHotel,initialDay}:{displayName:string;canEdit:boolean;journalMode?:boolean;embedded?:boolean;initialHotel?:Hotel;initialDay?:string}) {
   const calendarApi=journalMode?'/api/reservations/calendar':'/api/ops';
+  const showChatTools=canEdit&&!embedded;
   const today=todayKyiv();
   const initialDate=initialDay&&isCalendarDay(initialDay)?initialDay:today;
   const [hotel,setHotel]=useState<Hotel>(initialHotel||'manor'),[month,setMonth]=useState(initialDate.slice(0,7));
@@ -127,7 +128,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
   };
   const dismissTip=()=>setDismissedTip(keys=>[...keys,tipKey]);
   const openTip=()=>{dismissTip();setPrompt(tip.question);setAiOpen(true);};
-  const showTip=canEdit&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey);
+  const showTip=showChatTools&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey);
 
   async function save(e:FormEvent) {
     e.preventDefault();if(!canEdit||!draft||saving)return;
@@ -183,11 +184,11 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
     }catch{setSignOutError('Не вдалося вийти. Спробуйте ще раз.');setSigningOut(false);}
   }
 
-  return <main className={`${css.shell} ${compact?css.compactChrome:''}`}>
-    <header className={css.top}>
+  return <main className={`${css.shell} ${compact?css.compactChrome:''} ${embedded?css.embedded:''}`}>
+    {!embedded&&<header className={css.top}>
       <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
       <div className={css.account}><span>{displayName}</span>{journalMode?<a className={css.ghost} href='/reservations'>До журналу</a>:<button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button>}</div>
-    </header>
+    </header>}
     {signOutError&&<p className={css.error} role="alert">{signOutError}</p>}
 
     <div className={css.toolbar}>
@@ -199,13 +200,15 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
         <button type="button" className={css.iconButton} aria-label="Приховати пораду" onClick={dismissTip}>×</button>
       </aside>}
       {canEdit?<div className={`${css.actions} ${css.desktopActions}`}>
-        <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
-        <button className={css.secondary} disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове бронювання</button>
+        {showChatTools&&<>
+          <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
+          <button className={css.secondary} disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове бронювання</button>
+        </>}
         <button className={css.primary} disabled={!data} onClick={newBooking}>+ Бронювання</button>
       </div>:<p className={css.info}>Лише перегляд</p>}
     </div>
 
-    {canEdit&&<nav className={css.mobileSections} aria-label="Розділи бронювань">
+    {showChatTools&&<nav className={css.mobileSections} aria-label="Розділи бронювань">
       <button aria-controls="ops-calendar" aria-pressed={!aiOpen} onClick={()=>setAiOpen(false)}>Календар</button>
       <button aria-controls="ops-ai-chat" aria-pressed={aiOpen} onClick={()=>{dismissTip();setAiOpen(true);}}><SparkIcon/>AI-чат</button>
       <button disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове</button>
@@ -219,7 +222,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
       </aside>}
 
     {notice&&<p className={`${css.ok} ${css.boardNotice}`} role="status">{notice}</p>}
-    <div className={`${css.workspace} ${aiOpen?css.withAi:''}`}>
+    <div className={`${css.workspace} ${showChatTools&&aiOpen?css.withAi:''}`}>
       <section className={`${css.board} ${compact?css.compactBoard:''}`} id="ops-calendar" aria-label="Календар бронювань">
         <div className={css.boardHeader}>
           <div><p className={css.eyebrow}>Календар</p><h2>{calendarLabel(month)}</h2></div>
@@ -260,7 +263,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
         </div></>}
       </section>
 
-      {canEdit&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
+      {showChatTools&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
         <div className={css.aiHeader}><div className={css.chatTitle}><span className={css.spark}><SparkIcon/></span><div><p className={css.eyebrow}>Помічник готелю</p><h2>AI-чат</h2></div></div><button className={css.iconButton} aria-label="Закрити чат" onClick={()=>setAiOpen(false)}>×</button></div>
         <p className={css.muted}>Тільки готелі, номери та бронювання. Пропозиції зберігаються лише після вашого підтвердження.</p>
         {data&&!data.aiEnabled&&<p className={css.info}>AI ще не підключено. Календар і ручне редагування доступні.</p>}
@@ -319,6 +322,6 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
         </>}
       </div>
     </dialog>
-    {canEdit&&data&&bulk&&<OpsBatch draft={bulk} hotel={hotel} day={activeDay} data={data} api={calendarApi} onClose={()=>setBulk(null)} onSaved={count=>{setBulk(null);setReload(v=>v+1);setNotice(`Збережено змін: ${count}.`);}}/>}
+    {showChatTools&&data&&bulk&&<OpsBatch draft={bulk} hotel={hotel} day={activeDay} data={data} api={calendarApi} onClose={()=>setBulk(null)} onSaved={count=>{setBulk(null);setReload(v=>v+1);setNotice(`Збережено змін: ${count}.`);}}/>}
   </main>;
 }

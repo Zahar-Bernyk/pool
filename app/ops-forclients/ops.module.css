@@ -184,6 +184,21 @@
 .tip > button { justify-self: start; min-height: 32px; font-size: 12px; }
 .mobileSections, .mobileDate, .mobileRooms, .inlineTip { display: none; }
 
+/* PMaietok already supplies page titles, the chat and the section switcher. */
+.embedded .boardHeader .eyebrow, .embedded .mobileDayTitle .eyebrow { display: none; }
+.embedded .tabs button { min-height: 44px; }
+@media (max-width: 900px) {
+  .embedded .toolbar { flex-wrap: wrap; margin-bottom: 12px; }
+  .embedded .toolbar .tabs {
+    display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(72px, 1fr);
+    width: 100%; border-radius: 14px;
+  }
+  .embedded .tabs button { padding-inline: 6px; border-radius: 11px; font-size: clamp(13px, 3.8vw, 16px); }
+  .embedded .toolbar .info { margin: 0 auto; padding: 0; border: 0; color: var(--muted); background: transparent; }
+  .embedded .mobileDayTitle > div { flex: 1 1 110px; min-width: 0; }
+  .embedded .mobileDayTitle h2 { line-height: 1.2; text-wrap: balance; }
+}
+
 @media (min-width: 901px) {
   .compactChrome { padding-top: 23px; padding-bottom: 26px; }
   .compactChrome .top { margin-bottom: 17px; }
@@ -315,4 +330,8 @@
   .bulkFields { grid-template-columns: 1fr 1fr; }
   .bulkFields label:first-child { grid-column: 1 / -1; }
   .bulkTools select { flex-basis: 100%; order: 1; }
+}
+@media(max-width:355px) {
+  .embedded .dateJump svg { display:none; }
+  .embedded .dateJump { padding-inline:3px; justify-content:center; font-size:13px; }
 }

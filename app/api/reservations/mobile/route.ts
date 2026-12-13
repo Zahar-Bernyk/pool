@@ -12,6 +12,8 @@ export async function GET(req:Request) {
   if(!token||!(await getStaff(req,true)))return opsJson({error:'Цей обліковий запис не має доступу.'},401);
   const search=new URL(req.url).searchParams;
   const location=new URL('/reservations','https://'+journalHost);
+  // The native app supplies the top bar and its own navigation in both orientations.
+  location.searchParams.set('app','1');
   if(search.get('view')==='calendar') {
     location.searchParams.set('view','calendar');
     const hotel=search.get('hotel'),day=search.get('day');
