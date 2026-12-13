@@ -1,7 +1,8 @@
 import { opsInput,opsJson } from '@/lib/ops/server';
 import { journalStaff } from '@/lib/reservations/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isoDate,uuidPattern } from '@/lib/ops/types';
+import { isoDate,todayKyiv,uuidPattern } from '@/lib/ops/types';
+import { recordFields,scheduleQuery } from '@/lib/reservations/schedule';
 import { sources,sections,statuses,minorUnits,methodLabel,journalPageSize,type Source } from '@/lib/reservations/types';
 
 export const dynamic='force-dynamic';
@@ -10,7 +11,6 @@ const isSource=(x:unknown):x is Source=>sources.includes(x as Source);
 const clean=(x:unknown,max:number)=>typeof x==='string'?x.trim().slice(0,max):'';
 const bad=()=>opsJson({error:'Перевірте заповнені поля.'},400);
 const failed=()=>opsJson({error:'Не вдалося завантажити журнал. Спробуйте пізніше.'},503);
-const recordFields='source,id,category,hotel,title,code,start_date,end_date,status,client_name,phone,email,note,total_minor,online_paid_minor,client_id';
 
 export async function GET(req:Request) {
   const staff=await journalStaff(req);
@@ -49,7 +49,6 @@ export async function GET(req:Request) {
     const search=clean(p.get('q'),100).replace(/[\\%_*]/g,' ').trim();
     const page=Number(p.get('page')||0);
     const origin=p.get('filter');
-    const month=p.get('month');
     if(!sections.some(s=>s===section)||!Number.isInteger(page)||page<0||page>10000)return bad();
     const from=page*journalPageSize,to=from+journalPageSize-1;
     if(section==='clients') {
@@ -67,16 +66,11 @@ export async function GET(req:Request) {
       const r=await query;
       return r.error?failed():opsJson({rows:r.data,total:r.count});
     }
-    let query=db.from('reservation_journal').select(recordFields,{count:'exact'}).order('start_date',{ascending:false}).order('source').order('id').range(from,to);
-    query=section==='orders'?query.eq('source','order'):query.neq('source','order');
-    if(isSource(origin))query=query.eq('source',origin);
-    if(month&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
-      const date=new Date(month+'-01T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+1);
-      query=query.gte('start_date',month+'-01').lt('start_date',date.toISOString().slice(0,10));
-    }
-    if(search)query=query.ilike('search_text','%'+search+'%');
+    const today=todayKyiv();
+    const query=scheduleQuery(db,p,today,search,page);
+    if(!query)return bad();
     const r=await query;
-    return r.error?failed():opsJson({rows:r.data,total:r.count});
+    return r.error?failed():opsJson({rows:r.data,total:r.count,today});
   } catch {return failed();}
 }
 

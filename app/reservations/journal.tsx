@@ -1,8 +1,10 @@
 'use client';
 
-import {useEffect,useState,useRef,type FormEvent} from 'react';
-import {hotelNames,todayKyiv} from '@/lib/ops/types';
-import {methodLabel,money,sectionLabel,sections,sourceLabel,sources,statuses,statusLabel,journalPageSize,type Activity,type ClientRow,type Order,type RecordRow,type Section,type Source} from '@/lib/reservations/types';
+import {useEffect,useState,useRef,Fragment,type FormEvent} from 'react';
+import {Dialog} from './journal-dialog';
+import {EventEditor} from './event-editor';
+import {hotelNames,todayKyiv,addDays} from '@/lib/ops/types';
+import {methodLabel,money,sectionLabel,sourceLabel,sources,statuses,statusLabel,journalPageSize,type Activity,type ClientRow,type Order,type RecordRow,type Section,type Source} from '@/lib/reservations/types';
 import css from './journal.module.css';
 
 const fmtDay=(day:string)=>new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/Kyiv'}).format(new Date(day.length===10?day+'T12:00:00Z':day));
@@ -47,14 +49,6 @@ type Target={source:Source;id:string};
 type EditMode={type:'client';client?:ClientRow;link?:Target}|{type:'order';order?:Order}|{type:'comment'|'deposit'|'refund'|'link';target:Target;note?:string};
 type Profile={id:string;name:string;phone:string|null;email:string|null};
 
-function Dialog({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}) {
-  const ref=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();return()=>{if(d?.open)d.close();};},[]);
-  return <dialog ref={ref} className={css.dialog} onCancel={e=>{e.preventDefault();onClose();}} aria-label={title}>
-    <header className={css.modalHead}><h2>{title}</h2><button className={css.ghost} onClick={onClose} aria-label='Закрити'>×</button></header>
-    {children}
-  </dialog>;
-}
 function Profiles({initial}:{initial?:string}) {
   const [q,setQ]=useState(''),[options,setOptions]=useState<Profile[]>([]),[chosen,setChosen]=useState(initial||''),[error,setError]=useState('');
   useEffect(()=>{const c=new AbortController();request<{profiles:Profile[]}>('/api/reservations?profiles=1&q='+encodeURIComponent(q),undefined,c.signal)
@@ -108,10 +102,49 @@ function Editor({mode,onClose,onDone}:{mode:EditMode;onClose:()=>void;onDone:()=
     </form>
   </Dialog>;
 }
-function RecordSummary({row,onClick}:{row:RecordRow;onClick:()=>void}) {
-  return <button className={css.row} onClick={onClick}><span><strong>{row.client_name||row.title}</strong>
-    <small>{row.client_name?row.title+' · ':''}{row.hotel?hotelNames[row.hotel]:sourceLabel[row.source]}{row.code?' · '+row.code:''}</small></span>
-    <span>{fmtDay(row.start_date)}<small>{statusLabel[row.status]||row.status}{row.total_minor!=null?' · '+money(row.total_minor):''}</small></span></button>;
+function Icon({name}:{name:'plus'|'search'|'more'|'tune'|'arrow'|'archive'|'calendar'|'person'|'comment'|'payment'|'order'|'hotel'|'event'|'pool'|'x'}) {
+  const lines={
+    plus:'M5 12h14M12 5v14',search:'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM16 16l5 5',
+    more:'M5 12h.3M12 12h.3M19 12h.3',tune:'M3 7h4m6 0h8M3 17h9m6 0h3M13 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm5 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+    arrow:'m9 5 7 7-7 7',archive:'M3 4h18v4H3zM5 8v10q0 2 2 2h10q2 0 2-2V8M10 12h4',
+    calendar:'M4 7q0-2 2-2h12q2 0 2 2v11q0 2-2 2H6q-2 0-2-2ZM8 3v4m8-4v4M4 10h16',
+    person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 20c0-8 16-8 16 0',
+    payment:'M3 7q0-2 2-2h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2ZM3 10h18M7 15h2',
+    comment:'M3 7q0-3 3-3h12q3 0 3 3v8q0 3-3 3h-7l-6 3v-3q-2-1-2-3ZM8 11h8',
+    order:'M6 4h12v17l-3-2-3 2-3-2-3 2ZM9 9h6m-6 5h4',
+    hotel:'M3 19V6m18 13v-5q0-3-3-3H9q-1 0-1-1T6 8H3m0 7h18',
+    event:'M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z',
+    pool:'M3 9q3-3 6 0t6 0 6 0M3 15q3-3 6 0t6 0 6 0',x:'M6 6l12 12M6 18 18 6'
+  };
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name==='more'?3.5:1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={lines[name]}/></svg>;
+}
+const compactDate=new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'short',timeZone:'Europe/Kyiv'});
+const shortDay=(s:string)=>compactDate.format(new Date(s+'T12:00:00Z'));
+const months=new Intl.DateTimeFormat('uk-UA',{month:'long',year:'numeric',timeZone:'Europe/Kyiv'});
+const titleCase=(s:string)=>s[0].toLocaleUpperCase('uk')+s.slice(1);
+const monthName=(s:string)=>titleCase(months.format(new Date(s.slice(0,7)+'-01T12:00:00Z')));
+const dateRange=(row:RecordRow)=>{
+  const {start_date:a,end_date:b}=row;
+  if(!b||a===b)return shortDay(a);
+  if(a.slice(0,4)!==b.slice(0,4))return fmtDay(a)+' → '+fmtDay(b);
+  return (a.slice(0,7)===b.slice(0,7)?Number(a.slice(-2)):shortDay(a))+' → '+shortDay(b);
+};
+function RecordSummary({row,onClick,today}:{row:RecordRow;onClick:()=>void;today?:string}) {
+  const hotel=row.hotel?hotelNames[row.hotel]:null;
+  const isStay=row.source==='internal'||row.source==='online';
+  const status=isStay&&today&&row.status==='active' ?
+    (row.end_date===today?'Виїзд сьогодні':row.start_date===today?'Заїзд сьогодні':row.start_date<today?'Проживає':'Заплановано') : statusLabel[row.status]||row.status;
+  const sub=[row.client_name?row.title:'',hotel,row.source==='online'?'Онлайн':null,
+    !hotel&&row.source==='order'?'Замовлення':null,row.code].filter(Boolean).join(' · ');
+  const glyph=isStay?'hotel':row.source==='order'?'order':row.source==='pool'?'pool':'event';
+  return <button className={css.record} onClick={onClick}>
+    <span className={css.symbol}><Icon name={glyph}/></span>
+    <span className={css.identity}><strong>{row.client_name||row.title}</strong>
+      <small>{sub||sourceLabel[row.source]}</small></span>
+    <span className={css.when}><span>{today?dateRange(row):fmtDay(row.start_date)}</span>
+      <small>{!today&&row.status==='active'&&row.end_date?('до '+fmtDay(row.end_date)):status}{row.total_minor!=null?' · '+money(row.total_minor):''}</small></span>
+    <span className={css.arrow}><Icon name='arrow'/></span>
+  </button>;
 }
 function RecordDetail({target,onClose,onEdit,refresh,aiDraft}:{target:Target;onClose:()=>void;onEdit:(e:EditMode)=>void;refresh:number;aiDraft:string}) {
   const [value,setValue]=useState<Detail|null>(null),[error,setError]=useState('');
@@ -121,7 +154,7 @@ function RecordDetail({target,onClose,onEdit,refresh,aiDraft}:{target:Target;onC
   const contact:ClientRow|undefined=row?.client_name?{id:'',source:row.source,source_id:row.id,name:row.client_name,phone:row.phone,email:row.email,note:null,last_date:row.start_date,version:null}:undefined;
   return <Dialog title={row?.title||'Запис журналу'} onClose={onClose}>
     {error?<p className={css.error} role='alert'>{error}</p>:!row?<p role='status'>Завантажуємо…</p>:<>
-      <p className={css.eyebrow}>{sourceLabel[row.source]}{row.code?' · '+row.code:''} · {statusLabel[row.status]||row.status}</p>
+      <p className={css.eyebrow}>{row.hotel?hotelNames[row.hotel]+' · ':''}{sourceLabel[row.source]}{row.code?' · '+row.code:''} · {statusLabel[row.status]||row.status}</p>
       <div className={css.facts}><section><h3>Клієнт</h3><strong>{row.client_name||'Не вказано'}</strong>{row.phone&&<p>{row.phone}</p>}{row.email&&<p>{row.email}</p>}</section>
         <section><h3>Дата</h3><strong>{fmtDay(row.start_date)}</strong>{row.end_date&&<p>до {fmtDay(row.end_date)}</p>}{row.total_minor!=null&&<p>Вартість {money(row.total_minor)}</p>}</section></div>
       {row.note&&<p className={css.note}>{row.note}</p>}
@@ -134,7 +167,7 @@ function RecordDetail({target,onClose,onEdit,refresh,aiDraft}:{target:Target;onC
         <button className={css.primary} onClick={()=>onEdit({type:'deposit',target})}>Записати завдаток</button>
       </div>
       <h3>Оплати й коментарі</h3>
-      {row.online_paid_minor!=null&&<p className={css.note}>Онлайн-оплата: {money(row.online_paid_minor)}</p>}
+      {row.online_paid_minor!=null&&<p className={css.note}>Онлайн-оплата · {money(row.online_paid_minor)}</p>}
       {value?.activity.length?value.activity.map(r=><div className={css.event} key={r.id}><strong>{eventLabel[r.kind]||r.kind}{r.amount_minor!=null?' · '+money(r.amount_minor):''}</strong>
         <small>{fmtDay(r.created_at)}{r.actor?' · '+r.actor:''}{r.method?' · '+(methodLabel[r.method]||r.method):''}</small>{r.note&&<p>{r.note}</p>}</div>):<p className={css.dim}>Додаткових записів ще немає.</p>}
     </>}
@@ -169,55 +202,201 @@ function Assistant({section,onClose,onDraft}:{section:Section;onClose:()=>void;o
     {draft&&<><p className={css.note}>{draft}</p><button className={css.ghost} onClick={()=>onDraft(draft)}>Використати як чернетку</button></>}
   </Dialog>;
 }
-export function Journal({name,aiEnabled}:{name:string;aiEnabled:boolean}) {
-  const [section,setSection]=useState<Section>('bookings'),[search,setSearch]=useState(''),[q,setQ]=useState(''),[filter,setFilter]=useState(''),[month,setMonth]=useState(''),[page,setPage]=useState(0);
+
+const categories=[
+  ['','Усі'],['hotel','Готель'],['order','Замовлення'],['banquet','Банкети'],
+  ['wedding','Весілля'],['event','Усі події'],['pool','Басейн']
+] as const;
+const halls=[['hall1','Зала 1'],['hall2','Зала 2'],['hall3','Зала 3'],['palace','Палац'],['other','Інші та без зали']] as const;
+const periods={active:'Актуальні',current:'Сьогодні',upcoming:'Майбутні',archive:'Архів'};
+type Period=keyof typeof periods;
+type ScheduleFilters={category:string;venue:string;hotel:string;origin:string;month:string};
+const defaults:ScheduleFilters={category:'',venue:'',hotel:'',origin:'',month:''};
+type Pane='more'|'new'|'filters'|'event'|null;
+const isEvent=(category:string)=>['event','banquet','wedding'].includes(category);
+function FilterForm({value,period,onClose,apply}:{value:ScheduleFilters;period:Period;onClose:()=>void;apply:(v:ScheduleFilters,p:Period)=>void}) {
+  const [f,set]=useState(value);
+  const [time,choose]=useState(period);
+  return <Dialog title="Фільтри" onClose={onClose}>
+    <form className={css.form} onSubmit={e=>{e.preventDefault();apply(f,time);}}>
+      <label>Період<select value={time} onChange={e=>choose(e.target.value as Period)}>
+        <option value="active">Сьогодні й надалі</option><option value="current">Тільки сьогодні</option>
+        <option value="upcoming">Тільки майбутні</option><option value="archive">Архів</option>
+      </select></label>
+      <label>Категорія<select value={f.category} onChange={e=>set({...defaults,month:f.month,category:e.target.value})}>
+        {categories.map(([k,label])=><option key={k} value={k}>{label}</option>)}
+      </select></label>
+      {f.category==='hotel'&&<>
+        <label>Готель<select value={f.hotel} onChange={e=>set({...f,hotel:e.target.value})}>
+          <option value="">Обидва готелі</option><option value="manor">{hotelNames.manor}</option><option value="opal">{hotelNames.opal}</option>
+        </select></label>
+        <label>Джерело<select value={f.origin} onChange={e=>set({...f,origin:e.target.value})}>
+          <option value="">Усі джерела</option><option value="internal">Шахматка</option><option value="online">Онлайн</option>
+        </select></label>
+      </>}
+      {(isEvent(f.category)||!f.category)&&<label>Місце події<select value={f.venue} onChange={e=>set({...f,category:f.category||'event',venue:e.target.value})}>
+        <option value="">Усі місця</option>{halls.map(([v,label])=><option key={v} value={v}>{label}</option>)}
+      </select></label>}
+      <label>Місяць<input type="month" value={f.month} min="2020-01" max="2099-12" placeholder="РРРР-ММ" pattern="20[0-9]{2}-(0[1-9]|1[0-2])" onChange={e=>set({...f,month:e.target.value})}/></label>
+      <div className={css.actions}><button type="button" className={css.ghost} onClick={()=>apply(defaults,period==='archive'?'archive':'active')}>Скинути</button>
+        <button className={css.primary}>Застосувати</button></div>
+    </form>
+  </Dialog>;
+}
+
+function dayGroup(day:string,today:string,archive:boolean) {
+  if(archive)return monthName(day);
+  if(day<=today)return 'Сьогодні · '+shortDay(today);
+  if(day===addDays(today,1))return 'Завтра · '+shortDay(day);
+  return titleCase(new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long',year:day.slice(0,4)!==today.slice(0,4)?'numeric':undefined,timeZone:'Europe/Kyiv'}).format(new Date(day+'T12:00:00Z')));
+}
+const countText=(n:number)=>{
+  const key=new Intl.PluralRules('uk-UA').select(n);
+  return n+' '+(key==='one'?'запис':key==='few'?'записи':'записів');
+};
+
+export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:boolean;embedded?:boolean}) {
+  const [section,setSection]=useState<Section>('bookings'),[search,setSearch]=useState(''),[q,setQ]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
   const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[pending,setPending]=useState(true),[error,setError]=useState(''),[revision,refresh]=useState(0);
   const [target,setTarget]=useState<Target|null>(null),[client,setClient]=useState<ClientRow|null>(null),[editor,setEditor]=useState<EditMode|null>(null),[assistant,setAssistant]=useState(false),[draft,setDraft]=useState('');
+  const [period,setPeriod]=useState<Period>('active'),[filters,setFilters]=useState(defaults);
+  const [pane,setPane]=useState<Pane>(null),[today,setToday]=useState(todayKyiv);
+  const list=useRef<HTMLElement>(null),rail=useRef<HTMLDivElement>(null);
+  const schedule=section==='bookings',archive=period==='archive';
   const isActivity=section==='payments'||section==='comments';
-  useEffect(()=>{const c=new AbortController();setPending(true);setError('');
-    const p=new URLSearchParams({section,q,filter,month,page:String(page)});
-    request<{rows:Row[];total:number}>('/api/reservations?'+p,undefined,c.signal)
-      .then(r=>{setRows(r.rows);setTotal(r.total);}).catch(e=>{if(!c.signal.aborted){setError(errorText(e));setRows([]);setTotal(0);}})
+  const {category,hotel,month,venue,origin}=schedule?filters:defaults;
+  const narrowed=!!(venue||month||hotel||origin||period==='upcoming'||period==='current');
+  const venueName=halls.find(h=>h[0]===venue)?.[1];
+  const bookingURL='/reservations?view=calendar'+(embedded?'&app=1':'')+(hotel?'&hotel='+hotel:'');
+  const pageTitle=schedule?(archive?'Архів':period==='current'?'Сьогодні':period==='upcoming'?'Майбутні':'Сьогодні й надалі'):sectionLabel[section];
+  const apply=(f:ScheduleFilters,p:Period)=>{
+    setFilters(f);setPeriod(p);setSection('bookings');setPage(0);setPane(null);
+    if(!schedule){setSearch('');setQ('');setFilter('');}
+  };
+  const select=(s:Section)=>{
+    setPane(null);setSearch('');setQ('');setFilter('');setPage(0);setSection(s);
+  };
+  useEffect(()=>{
+    const id=setTimeout(()=>{if(q!==search.trim()){setQ(search.trim());setPage(0);}},240);
+    return()=>clearTimeout(id);
+  },[search,q]);
+  useEffect(()=>{
+    const el=rail.current?.querySelector('button[aria-pressed=true]');
+    if(el instanceof HTMLElement&&rail.current){
+      const parent=rail.current;
+      if(el.offsetLeft<parent.scrollLeft||el.offsetLeft+el.offsetWidth>parent.clientWidth+parent.scrollLeft)
+        parent.scrollLeft=Math.max(0,el.offsetLeft-10);
+    }
+  },[category,schedule]);
+  useEffect(()=>{
+    const c=new AbortController();setPending(true);setError('');
+    const p=new URLSearchParams({section,q,filter:schedule?origin||category:filter,page:String(page)});
+    if(schedule){p.set('period',period);p.set('month',month);p.set('hotel',hotel);p.set('venue',venue);}
+    request<{rows:Row[];total:number;today?:string}>('/api/reservations?'+p,undefined,c.signal)
+      .then(r=>{
+        if(c.signal.aborted)return;
+        if(page>0&&page*journalPageSize>=r.total){setPage(Math.max(0,Math.ceil(r.total/journalPageSize)-1));return;}
+        setRows(r.rows);setTotal(r.total);setToday(r.today||todayKyiv());
+      }).catch(e=>{if(!c.signal.aborted){setError(errorText(e));setRows([]);setTotal(0);}})
       .finally(()=>{if(!c.signal.aborted)setPending(false);});
     return()=>c.abort();
-  },[section,q,filter,month,page,revision]);
-  const select=(s:Section)=>{if(s===section)return;setPage(0);setFilter('');setMonth('');setSection(s);setRows([]);setPending(true);};
+  },[section,q,filter,month,hotel,venue,origin,category,page,period,revision,schedule]);
+  useEffect(()=>{
+    const wake=()=>{if(!document.hidden)refresh(n=>n+1);};
+    const id=setInterval(()=>{if(todayKyiv()!==today)wake();},30000);
+    document.addEventListener('visibilitychange',wake);
+    return()=>{clearInterval(id);document.removeEventListener('visibilitychange',wake);};
+  },[today]);
   const open=(t:Target)=>{setClient(null);setTarget(t);};
-  return <main className={css.shell}>
-    <header className={css.top}><div><p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>Електронний журнал</h1></div>
-      <div className={css.actions}><span className={css.dim}>{name}</span><a href='/reservations?view=calendar' className={css.ghost}>Шахматка</a><button className={css.ghost} onClick={()=>signOut().catch(e=>setError(errorText(e)))}>Вийти</button></div></header>
-    <nav className={css.tabs} aria-label='Розділи журналу'>{sections.map(s=><button key={s} type='button' aria-pressed={section===s} onClick={()=>select(s)}>{sectionLabel[s]}</button>)}</nav>
-    <div className={css.bar}><form role='search' onSubmit={e=>{e.preventDefault();setQ(search);setPage(0);}}>
-      <input aria-label='Пошук у журналі' placeholder='Пошук за клієнтом, кодом або назвою' value={search} onChange={e=>{setSearch(e.target.value);if(!e.target.value){setQ('');setPage(0);}}}/>
-      <button className={css.ghost}>Знайти</button></form>
-      {section==='clients'?<select aria-label='Тип карток' value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value=''>Усі клієнти</option><option value='profiles'>Збережені картки</option></select>:
-        section!=='orders'&&<select aria-label='Джерело' value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value=''>Усі джерела</option>{sources.filter(s=>section!=='bookings'||s!=='order').map(s=><option key={s} value={s}>{sourceLabel[s]}</option>)}</select>}
-      {(section==='bookings'||section==='orders')&&<input type='month' aria-label='Місяць' value={month} onChange={e=>{setMonth(e.target.value);setPage(0);}}/>}
+  const edit=(mode:EditMode)=>{setPane(null);setEditor(mode);};
+  function advance(delta:number){setPage(p=>p+delta);list.current?.scrollIntoView({block:'start'});}
+  const moreItems=[['clients','person'],['payments','payment'],['comments','comment']] as const;
+  const showAssistant=aiEnabled&&!embedded;
+  return <main className={css.shell} data-embedded={embedded}>
+    {!embedded&&<header className={css.top}><div><p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>Електронний журнал</h1></div>
+      <div className={css.actions}><span className={css.dim}>{name}</span><a href={bookingURL} className={css.ghost}>Шахматка</a><button className={css.ghost} onClick={()=>signOut().catch(e=>setError(errorText(e)))}>Вийти</button></div></header>}
+    <div className={css.tools}>
+      <nav className={css.tabs} aria-label="Розділи журналу">
+        <button aria-pressed={schedule&&!archive} onClick={()=>apply(filters,'active')}>Актуальні</button>
+        <button aria-pressed={schedule&&archive} onClick={()=>apply(filters,'archive')}>Архів</button>
+        <button aria-pressed={!schedule} aria-haspopup="dialog" onClick={()=>setPane('more')}>{schedule?'Ще':sectionLabel[section]}<span>⌄</span></button>
+      </nav>
+      <button className={css.add} aria-label="Додати запис" onClick={()=>section==='clients'?edit({type:'client'}):setPane('new')}><Icon name="plus"/><span>Додати</span></button>
     </div>
-    <section className={css.panel} aria-busy={pending}><div className={css.panelHead}><div><h2>{sectionLabel[section]}</h2><small>{pending?'Завантажуємо…':total+' записів'}</small></div>
-      <div className={css.actions}>{aiEnabled&&<button className={css.ghost} onClick={()=>setAssistant(true)}>✧ AI-асистент</button>}
-        {section==='clients'&&<button className={css.primary} onClick={()=>setEditor({type:'client'})}>Додати клієнта</button>}
-        {section==='orders'&&<button className={css.primary} onClick={()=>setEditor({type:'order'})}>Нове замовлення</button>}
-        {section==='bookings'&&<a href='/reservations?view=calendar' className={css.primary}>До шахматки</a>}
-      </div></div>
+    <div className={css.searchBar}>
+      <form role="search" onSubmit={e=>{e.preventDefault();setQ(search.trim());setPage(0);e.currentTarget.querySelector('input')?.blur();}}>
+        <Icon name="search"/><input type="search" aria-label="Пошук у журналі" placeholder={archive&&schedule?'Пошук в архіві':'Ім’я, телефон або код'} value={search}
+          onChange={e=>setSearch(e.target.value)}/>
+      </form>
+      {schedule?<button className={css.tune} aria-label="Фільтри" aria-pressed={narrowed} onClick={()=>setPane('filters')}><Icon name="tune"/></button>:
+        <select aria-label="Джерело" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>
+          {section==='clients'?<><option value="">Усі клієнти</option><option value="profiles">Картки</option></>:<><option value="">Усі джерела</option>{sources.map(k=><option key={k} value={k}>{sourceLabel[k]}</option>)}</>}
+        </select>}
+    </div>
+    {schedule&&<div ref={rail} className={css.rail} role="group" aria-label="Категорії">
+      {categories.map(([k,label])=><button key={k} aria-pressed={category===k} onClick={()=>apply({...defaults,category:k,month,venue:isEvent(k)?venue:''},period)}>{label}</button>)}
+    </div>}
+    {schedule&&narrowed&&<div className={css.activeFilters}>
+      {([['venue',venueName],['month',month?monthName(month):''],['hotel',hotel?hotelNames[hotel as 'manor'|'opal']:''],['origin',origin?sourceLabel[origin as Source]:'']] as const)
+        .map(([k,label])=>label&&<button key={k} aria-label={'Прибрати фільтр '+label} onClick={()=>apply({...filters,[k]:''},period)}>{label}<Icon name="x"/></button>)}
+      {(period==='current'||period==='upcoming')&&<button onClick={()=>apply(filters,'active')}>{periods[period]}<Icon name="x"/></button>}
+    </div>}
+    <section ref={list} className={css.panel} aria-busy={pending}>
+      <div className={css.panelHead}>
+        <div><h2>{pageTitle}</h2><small aria-live="polite">{pending?'Оновлюємо…':error?'':countText(total)}</small></div>
+        {schedule&&isEvent(category)&&<select className={css.inlineChoice} aria-label="Місце події" value={venue} onChange={e=>apply({...filters,venue:e.target.value},period)}>
+          <option value="">Усі місця</option>{halls.map(([key,label])=><option value={key} key={key}>{label}</option>)}
+        </select>}
+        {schedule&&category==='hotel'&&<select className={css.inlineChoice} aria-label="Готель" value={hotel} onChange={e=>apply({...filters,hotel:e.target.value},period)}>
+          <option value="">Обидва готелі</option><option value="manor">Маєток</option><option value="opal">Опал</option>
+        </select>}
+        {schedule&&category==='order'&&!archive&&<button className={css.ghost} onClick={()=>edit({type:'order'})}>Нове замовлення</button>}
+      </div>
       {draft&&<div className={css.note}>Чернетка готова. Відкрийте запис та натисніть «Коментар». <button className={css.ghost} onClick={()=>setDraft('')}>Скинути</button></div>}
-      {error&&<p className={css.error} role='alert'>{error} <button className={css.ghost} onClick={()=>refresh(x=>x+1)}>Оновити</button></p>}
-      {!error&&!pending&&!rows.length&&<p className={css.empty}>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':'Записів не знайдено.'}</p>}
-      {rows.map(row=>{
+      {error&&<p className={css.error} role="alert">{error} <button className={css.ghost} onClick={()=>refresh(x=>x+1)}>Оновити</button></p>}
+      {!error&&!pending&&!rows.length&&<div className={css.empty}>
+        <p>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':q||narrowed||category?'За цими умовами записів немає.':schedule?(archive?'Архів порожній.':'Поточних і майбутніх записів немає.'):'Записів не знайдено.'}</p>
+        {(q||filter||category||narrowed)&&<button className={css.ghost} onClick={()=>{setQ('');setSearch('');setFilter('');setPage(0);if(schedule)apply(defaults,archive?'archive':'active');}}>Скинути фільтри</button>}
+        {schedule&&!archive&&<button className={css.ghost} onClick={()=>apply(filters,'archive')}>{q?'Шукати в архіві':'Відкрити архів'}</button>}
+      </div>}
+      {!pending&&rows.map((row,i)=>{
         if('name' in row)return <button className={css.row} key={row.id} onClick={()=>row.source==='client'?setClient(row):open({source:row.source,id:row.source_id})}>
           <span><strong>{row.name}</strong><small>{[row.phone,row.email].filter(Boolean).join(' · ')||'Контакти не вказано'}</small></span>
           <span>{row.source==='client'?'Картка клієнта':sourceLabel[row.source]}{row.last_date&&<small>{fmtDay(row.last_date)}</small>}</span></button>;
         if('kind' in row)return <button key={row.id} className={css.row} onClick={()=>open({source:row.source,id:row.source_id})}>
           <span><strong>{eventLabel[row.kind]||row.kind}{row.amount_minor!=null?' · '+money(row.amount_minor):''}</strong><small>{row.note||sourceLabel[row.source]}</small></span>
           <span>{row.created_at?fmtDay(row.created_at):'Дата відсутня'}<small>{row.actor||sourceLabel[row.source]}</small></span></button>;
-        return <RecordSummary key={row.source+row.id} row={row} onClick={()=>open({source:row.source,id:row.id})}/>;
+        const previous=rows[i-1];
+        const group=dayGroup(row.start_date,today,archive);
+        const first=!previous||!('start_date' in previous)||dayGroup(previous.start_date,today,archive)!==group;
+        return <Fragment key={row.source+row.id}>
+          {first&&<h3 className={css.group}>{group}</h3>}
+          <RecordSummary row={row} today={archive?undefined:today} onClick={()=>open({source:row.source,id:row.id})}/>
+        </Fragment>;
       })}
-      {total>journalPageSize&&<footer className={css.actions}><button className={css.ghost} onClick={()=>setPage(p=>p-1)} disabled={page===0||pending}>Назад</button>
-        <span>Сторінка {page+1} з {Math.ceil(total/journalPageSize)}</span><button className={css.ghost} onClick={()=>setPage(p=>p+1)} disabled={(page+1)*journalPageSize>=total||pending}>Далі</button></footer>}
+      {!pending&&total>journalPageSize&&<footer className={css.actions}><button className={css.ghost} onClick={()=>advance(-1)} disabled={page===0}>Назад</button>
+        <span>{page+1} з {Math.ceil(total/journalPageSize)}</span><button className={css.ghost} onClick={()=>advance(1)} disabled={(page+1)*journalPageSize>=total}>Далі</button></footer>}
     </section>
+    {pane==='more'&&<Dialog title="Розділи журналу" onClose={()=>setPane(null)}>
+      <div className={css.menu}>
+        {moreItems.map(([s,glyph])=><button key={s} onClick={()=>select(s)}><Icon name={glyph}/>{sectionLabel[s]}<Icon name="arrow"/></button>)}
+        {showAssistant&&<button onClick={()=>{setPane(null);setAssistant(true);}}><Icon name="event"/>AI-асистент<Icon name="arrow"/></button>}
+      </div>
+    </Dialog>}
+    {pane==='new'&&<Dialog title="Додати запис" onClose={()=>setPane(null)}>
+      <div className={css.menu}>
+        <a href={bookingURL}><Icon name="hotel"/>Бронювання номера<Icon name="arrow"/></a>
+        <button onClick={()=>setPane('event')}><Icon name="event"/>Банкет, весілля або інша подія<Icon name="arrow"/></button>
+        <button onClick={()=>edit({type:'order'})}><Icon name="order"/>Замовлення<Icon name="arrow"/></button>
+        <button onClick={()=>edit({type:'client'})}><Icon name="person"/>Картка клієнта<Icon name="arrow"/></button>
+      </div>
+    </Dialog>}
+    {pane==='filters'&&<FilterForm value={filters} period={period} apply={apply} onClose={()=>setPane(null)}/>}
+    {pane==='event'&&<EventEditor initialType={category==='banquet'||category==='wedding'?category:undefined}
+      initialVenue={venue==='other'?undefined:venueName} onClose={()=>setPane(null)} onDone={id=>{setPane(null);refresh(n=>n+1);open({source:'event',id});}}/>}
     {target&&!editor&&<RecordDetail target={target} refresh={revision} onClose={()=>setTarget(null)} onEdit={setEditor} aiDraft={draft}/>}
     {client&&!editor&&<ClientDetail client={client} onClose={()=>setClient(null)} onRecord={open} onEdit={()=>setEditor({type:'client',client})}/>}
     {editor&&<Editor mode={editor} onClose={()=>setEditor(null)} onDone={()=>{if(editor.type==='comment')setDraft('');setEditor(null);setClient(null);refresh(x=>x+1);}}/>}
-    {assistant&&<Assistant section={section} onClose={()=>setAssistant(false)} onDraft={s=>{setDraft(s);setAssistant(false);select('bookings');}}/>}
+    {assistant&&showAssistant&&<Assistant section={section} onClose={()=>setAssistant(false)} onDraft={s=>{setDraft(s);setAssistant(false);select('bookings');}}/>}
   </main>;
 }

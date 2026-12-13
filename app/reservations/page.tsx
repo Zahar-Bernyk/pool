@@ -14,14 +14,15 @@ export default async function Page({searchParams}:{searchParams:{view?:string;ap
   if(!staff)return <JournalLogin/>;
   const name=staff.fullName||staff.email;
   const canEdit=staff.role==='superadmin';
-  if(searchParams.view==='calendar')return <OpsBoard displayName={name} canEdit={canEdit} journalMode
+  const embedded=searchParams.app==='1';
+  if(searchParams.view==='calendar')return <OpsBoard displayName={name} canEdit={canEdit} journalMode embedded={embedded}
     initialHotel={isHotel(searchParams.hotel)?searchParams.hotel:undefined}
     initialDay={isoDate(searchParams.day)?searchParams.day:undefined}/>;
   if(!canEdit)return <main className={styles.center}><section className={styles.login}>
     <p className={styles.eyebrow}>Робочий простір</p><h1>Електронний журнал</h1>
     <p>Картки клієнтів, коментарі й суми оплат доступні супер­адміністратору.</p>
-    <a className={styles.primary} href='/reservations?view=calendar'>Відкрити шахматку</a>
-    <JournalLogin logoutOnly/>
+    <a className={styles.primary} href={embedded?'/reservations?view=calendar&app=1':'/reservations?view=calendar'}>Відкрити шахматку</a>
+    {!embedded&&<JournalLogin logoutOnly/>}
   </section></main>;
-  return <Journal name={name} aiEnabled={Boolean(process.env.OPENAI_API_KEY)}/>;
+  return <Journal name={name} aiEnabled={Boolean(process.env.OPENAI_API_KEY)} embedded={embedded}/>;
 }
