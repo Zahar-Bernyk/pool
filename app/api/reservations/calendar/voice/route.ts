@@ -24,7 +24,7 @@ function session(model: string, hotel: Hotel, day: string) {
     audio: {
       input: {
         format: pcm,
-        transcription: { model: 'gpt-4o-mini-transcribe', language: 'uk' },
+        transcription: { model: 'gpt-transcribe', language: 'uk' },
         turn_detection: { type: 'server_vad', create_response: true, interrupt_response: true, silence_duration_ms: 650 },
       },
       output: { format: pcm, voice: 'marin' },
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     }
 
     const key = process.env.OPENAI_API_KEY?.trim();
-    const model = process.env.OPS_REALTIME_MODEL?.trim() || 'gpt-realtime';
+    const model = process.env.OPS_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1';
     if (!key || !/^gpt-realtime(?:-[a-z0-9.-]{1,64})?$/.test(model)) return unavailable();
     const quota = await createAdminClient().rpc('ops_take_ai_slot', { p_actor: journalActor(staff.email) });
     if (quota.error || typeof quota.data !== 'boolean') return unavailable();
