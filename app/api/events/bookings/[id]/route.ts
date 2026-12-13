@@ -1,3 +1,5 @@
+import { editKey } from '@/app/api/reservations/activity-key';
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { getStaff } from '@/lib/events/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -82,9 +84,17 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (Object.keys(patch).length === 0) return NextResponse.json({ ok: true, unchanged: true });
 
   const supabase = createAdminClient();
-  const { error } = await supabase.from('event_bookings').update(patch).eq('id', params.id);
+  const prior = patch.status === 'cancelled'
+    ? await supabase.from('event_bookings').select('status').eq('id', params.id).maybeSingle()
+    : null;
+  const { data, error } = await supabase.from('event_bookings').update(patch).eq('id', params.id)
+    .select('id,status,event_date').maybeSingle();
   if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
 
+  if (data?.status === 'confirmed' || (data?.status === 'cancelled' && prior?.data?.status === 'confirmed')) {
+    await notifyStaffActivity(data.status === 'cancelled' ? 'Подію скасовано' : 'Подію оновлено',
+      'events', editKey('event', data.id, patch), { day: data.event_date }).catch(() => {});
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -95,7 +105,11 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     return NextResponse.json({ error: 'FORBIDDEN', message: 'Видаляти може лише супер-адміністратор.' }, { status: 403 });
   }
   const supabase = createAdminClient();
-  const { error } = await supabase.from('event_bookings').delete().eq('id', params.id);
+  const { data, error } = await supabase.from('event_bookings').delete().eq('id', params.id)
+    .select('id,status,event_date').maybeSingle();
   if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (data?.status === 'confirmed') {
+    await notifyStaffActivity('Подію скасовано', 'events', 'event:' + data.id + ':delete', { day: data.event_date }).catch(() => {});
+  }
   return NextResponse.json({ ok: true });
 }

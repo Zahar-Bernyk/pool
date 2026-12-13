@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { liqpaySignature } from '@/lib/liqpay';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   const supabase = createAdminClient();
 
   if (paidStatuses.includes(status)) {
-    await supabase.from('bookings').update({ paid: true }).eq('code', orderId);
+    const { error: paymentSaveError } = await supabase.from('bookings').update({ paid: true }).eq('code', orderId);
     // Сповіщення адміну (тихо пропускається, якщо Telegram не налаштований).
     const { data: b } = await supabase
       .from('bookings')
@@ -41,8 +42,12 @@ export async function POST(req: Request) {
     if (b) {
       await notifyAdmin(poolBookingMessage(b as any));
       const row = b as any;
-      const spots = Array.isArray(row.spots) && row.spots.length ? row.spots.join(', ') : '—';
-      await notifyDevices('🏊 Бронювання басейну', `${row.name} · місця ${spots} · ${row.amount} грн`);
+      if (!paymentSaveError) {
+        const collapseId = createHash('sha256').update('paid-pool:' + row.code).digest('hex');
+        await notifyDevices('Нове бронювання басейну', 'Деталі доступні після входу.', {
+          destination:'pool',day:row.date,collapseId,
+        });
+      }
     }
   } else if (['failure', 'error', 'reversed'].includes(status)) {
     // Невдала оплата — звільняємо «придержані» місця.

@@ -1,3 +1,4 @@
+import { notifyStaffActivity } from '@/lib/ops/notifications';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAdminEmail } from '@/lib/supabase/auth';
@@ -46,6 +47,9 @@ export async function POST(req: Request) {
   if (!result.ok) {
     const status = result.error === 'INVALID' ? 400 : 409;
     return NextResponse.json(result, { status });
+  }
+  if (result.booking.status === 'active' && (result.booking.manual || result.booking.paid)) {
+    await notifyStaffActivity('Нове бронювання басейну', 'pool', 'pool:' + result.booking.id + ':create', { day: result.booking.date }).catch(() => {});
   }
   return NextResponse.json(result);
 }

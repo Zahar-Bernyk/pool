@@ -32,7 +32,9 @@ const db = createClient('https://fixture.invalid', 'fixture', {
       ['confirmed','tentative'].includes(r.status) && r.event_date <= end && (r.end_date || r.event_date) >= start));
   }},
 });
+const sent = [];
 const mocks = {
+  '@/lib/ops/notifications':{notifyStaffActivity:async(...args)=>sent.push(args)},
   '@/lib/supabase/admin':{createAdminClient:()=>db},
   '@/lib/reservations/auth':{journalStaff:async()=>staff},
   '@/lib/ops/server':{opsInput:req=>req.json(),opsJson:(body,status=200)=>Response.json(body,{status})},
@@ -89,5 +91,6 @@ async function send(extra,status) {
   failure=true;
   await send({...booking,requestId:randomUUID()},503);
   assert.equal(rows.length,5);
+  assert.deepEqual(sent,rows.map(row=>['Нову подію підтверджено','events','event:'+row.id+':create',{day:row.event_date}]));
   console.log('PASS journal events: staff access, validation, retry, conflict warning, override, dates and venues');
 })().catch(e=>{console.error(e);process.exitCode=1;});

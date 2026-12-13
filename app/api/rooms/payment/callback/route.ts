@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { liqpaySignature } from '@/lib/liqpay';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   const supabase = createAdminClient();
 
   if (paidStatuses.includes(status)) {
-    await supabase.from('room_bookings').update({ paid: true }).eq('code', orderId);
+    const { error: paymentSaveError } = await supabase.from('room_bookings').update({ paid: true }).eq('code', orderId);
     // Сповіщення адміну (тихо пропускається, якщо Telegram не налаштований).
     const { data: b } = await supabase
       .from('room_bookings')
@@ -49,7 +50,12 @@ export async function POST(req: Request) {
           categoryTitle: catTitle,
         })
       );
-      await notifyDevices('🏨 Бронювання готелю', `${row.name} · ${catTitle} №${row.room} · ${row.amount} грн`);
+      if (!paymentSaveError) {
+        const collapseId = createHash('sha256').update('paid-room:' + row.code).digest('hex');
+        await notifyDevices('Нове бронювання готелю', 'Деталі доступні після входу.', {
+          destination:'ops_calendar',hotel:'manor',day:row.check_in,collapseId,
+        });
+      }
 
       // Лист гостю. Помилка тут не має впливати на бронювання — воно вже оплачене.
       if (row.email) {
