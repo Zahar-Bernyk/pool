@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionLabel, addDays, bookingBoardTitle, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, withoutLongDashes, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
 import { isCalendarDay, MobileDayPicker, MobileRoomList } from './ops-mobile-calendar';
+import OpsBatch, { bookingPhoto, type BulkDraft } from './ops-batch';
+import { isBatchPrompt } from '@/lib/ops/batch';
 import css from './ops.module.css';
 
 function SparkIcon() {
@@ -62,6 +64,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
   const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
   const [previousHotelPrompt,setPreviousHotelPrompt]=useState('');
+  const [bulk,setBulk]=useState<BulkDraft|null>(null),[photo,setPhoto]=useState(''),[photoBusy,setPhotoBusy]=useState(false),[batchMode,setBatchMode]=useState(false);
   const [dismissedTip,setDismissedTip]=useState<string[]>([]);
   const [editingGuests,setEditingGuests]=useState('');
   const [signingOut,setSigningOut]=useState(false),[signOutError,setSignOutError]=useState('');
@@ -102,7 +105,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
   const pickRoom=(room:number,date:string)=>{setDraft(null);setActiveDay(date);setSelected({room,date});};
   const edit=(entry:Entry)=>setFrom({action:'edit',id:entry.id,version:entry.version,room:entry.room,check_in:entry.check_in,check_out:entry.check_out,guests:entry.guests,sharing:entry.sharing,note:entry.note});
   const clear=()=>{setSelected(null);setDraft(null);setFormError('');};
-  const resetChat=()=>{setMessages([]);setPrompt('');setPreviousHotelPrompt('');};
+  const resetChat=()=>{setMessages([]);setPrompt('');setPreviousHotelPrompt('');setPhoto('');setBatchMode(false);};
   const changeDay=(v:string)=>{
     if(!isCalendarDay(v))return;
     const nextMonth=v.slice(0,7);
@@ -145,18 +148,29 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
   }
 
   async function ask(e:FormEvent) {
-    e.preventDefault();const q=prompt.trim();if(!canEdit||!q||aiBusy)return;
+    e.preventDefault();const q=prompt.trim();if(!canEdit||(!q&&!photo)||aiBusy||photoBusy||bulk)return;
     const previous=previousHotelPrompt||undefined;
-    const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:q,side:'you'}]);
+    const compound=Boolean(photo)||batchMode||isBatchPrompt(q);
+    const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:[photo?'Додано фото списку':'',q].filter(Boolean).join('\n'),side:'you'}]);
     try{
-      const r=await fetch(`${calendarApi}/ai`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,day:activeDay,prompt:q,previous})});
+      const r=await fetch(`${calendarApi}/${compound?'plan':'ai'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,day:activeDay,prompt:q,previous,photo:photo||undefined})});
       const j=await r.json();if(!r.ok)throw new Error(j.error);
       if(stamp!==epoch.current)return;
-      setMessages(old=>[...old,{text:j.message,side:'ai'}]);
+      setPhoto('');setBatchMode(false);
+      setMessages(old=>[...old,{text:j.lines?.length||!j.issues?.length?j.message:[j.message,...j.issues].join('\n'),side:'ai'}]);
+      if(j.lines?.length){clear();setBulk({lines:j.lines,issues:j.issues||[]});}
       if(j.scope==='hotel')setPreviousHotelPrompt(q);
       if(j.proposal){setSelected(null);setFrom(j.proposal,'ai');}
     }catch(e){if(stamp===epoch.current)setMessages(old=>[...old,{text:e instanceof Error?e.message:'Не вдалося отримати відповідь.',side:'ai'}]);}
     finally {setAiBusy(false);}
+  }
+
+  async function attach(file?:File) {
+    if(!file)return;
+    const stamp=epoch.current;setPhotoBusy(true);
+    try{const image=await bookingPhoto(file);if(stamp===epoch.current)setPhoto(image);}
+    catch(e){if(stamp===epoch.current)setMessages(old=>[...old,{text:e instanceof Error?e.message:'Не вдалося відкрити фото.',side:'ai'}]);}
+    finally{setPhotoBusy(false);}
   }
 
   async function signOut() {
@@ -186,6 +200,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
       </aside>}
       {canEdit?<div className={`${css.actions} ${css.desktopActions}`}>
         <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
+        <button className={css.secondary} disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове бронювання</button>
         <button className={css.primary} disabled={!data} onClick={newBooking}>+ Бронювання</button>
       </div>:<p className={css.info}>Лише перегляд</p>}
     </div>
@@ -193,6 +208,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
     {canEdit&&<nav className={css.mobileSections} aria-label="Розділи бронювань">
       <button aria-controls="ops-calendar" aria-pressed={!aiOpen} onClick={()=>setAiOpen(false)}>Календар</button>
       <button aria-controls="ops-ai-chat" aria-pressed={aiOpen} onClick={()=>{dismissTip();setAiOpen(true);}}><SparkIcon/>AI-чат</button>
+      <button disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове</button>
     </nav>}
 
     {showTip&&<aside className={`${css.tip} ${compact?css.hideCompactTip:''}`} aria-label="Порада AI">
@@ -258,8 +274,14 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
           {aiBusy&&<p className={css.muted}>Готую відповідь…</p>}
         </div>
         <form className={`${css.form} ${css.chatForm}`} onSubmit={ask}>
-          <label>Повідомлення<textarea value={prompt} maxLength={1500} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Запитайте про доступність або опишіть зміну…"/></label>
-          <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||!prompt.trim()}>Надіслати</button>
+          <div className={css.photoTools}>
+            <label className={css.secondary}>Зробити фото<input aria-label="Зробити фото" type="file" accept="image/*" capture="environment" disabled={aiBusy||photoBusy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';void attach(file);}}/></label>
+            <label className={css.secondary}>Вибрати фото<input aria-label="Вибрати фото" type="file" accept="image/*" disabled={aiBusy||photoBusy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';void attach(file);}}/></label>
+            <button type="button" aria-pressed={batchMode} className={batchMode?css.primary:css.secondary} onClick={()=>setBatchMode(m=>!m)}>Режим списку</button>
+          </div>
+          {photo&&<div className={css.photoPreview}><img src={photo} alt="Фото списку бронювань"/><button type="button" className={css.ghost} onClick={()=>setPhoto('')} disabled={aiBusy}>Прибрати фото</button></div>}
+          <label>Повідомлення<textarea value={prompt} maxLength={6000} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Напр., пересели Гостя А в 23, Гостя Б в 24…"/></label>
+          <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||photoBusy||(!photo&&!prompt.trim())}>{photoBusy?'Готую фото…':'Надіслати'}</button>
         </form>
       </aside>}
     </div>
@@ -297,5 +319,6 @@ export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,ini
         </>}
       </div>
     </dialog>
+    {canEdit&&data&&bulk&&<OpsBatch draft={bulk} hotel={hotel} day={activeDay} data={data} api={calendarApi} onClose={()=>setBulk(null)} onSaved={count=>{setBulk(null);setReload(v=>v+1);setNotice(`Збережено змін: ${count}.`);}}/>}
   </main>;
 }

@@ -38,3 +38,22 @@ export async function notifyCalendarChange(changeId:string,hotel:Hotel,change:Ch
     // Push failure never changes the outcome of an already committed write.
   }
 }
+
+export async function notifyCalendarBatch(changeId:string,hotel:Hotel,changes:Change[]) {
+  if(!apnsConfigured()||process.env.APNS_BUNDLE_ID!=='com.folditgroup.pmaietok'||process.env.VERCEL_ENV==='preview')return;
+  try {
+    const db=createAdminClient();
+    const devices=await db.from('ops_push_recipients').select('token').limit(100);
+    if(devices.error||!devices.data?.length)return;
+    const claimed=await db.from('ops_push_events').upsert({change_id:changeId},{onConflict:'change_id',ignoreDuplicates:true})
+      .select('change_id').maybeSingle();
+    if(claimed.error||!claimed.data)return;
+    const days=new Set(changes.map(c=>c.check_in));
+    const first=changes[0]?.check_in;
+    const invalid=await pushToTokens(devices.data.map(r=>r.token),'Оновлено шахматку',
+      hotelNames[hotel],{destination:'ops_calendar',collapseId:changeId,hotel,day:days.size===1&&isoDate(first)?first:undefined});
+    if(invalid.length)await db.from('ops_push_devices').delete().in('token',invalid);
+  }catch{
+    // A missed notification does not reverse a committed batch.
+  }
+}
