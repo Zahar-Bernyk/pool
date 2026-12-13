@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const supabase = createAdminClient();
   const { data: current } = await supabase
     .from('room_bookings')
-    .select('id, code, name, email, room, category, check_in, check_out, nights, guests, extra_bed, amount, status')
+    .select('id, code, name, room, category, check_in, check_out, nights, guests, extra_bed, amount, status, paid')
     .eq('id', params.id)
     .maybeSingle();
 
@@ -103,7 +103,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // Повідомляємо гостя, якщо змінилося щось важливе для нього.
   // Квиток у Wallet не оновлюється сам, тому лист — основний канал.
   let mailed = false;
-  const guestEmail = (current as { email?: string | null }).email;
+  const details = changed && current.paid
+    ? await supabase.from('room_booking_confirmations').select('email').eq('booking_id', params.id).maybeSingle()
+    : null;
+  const guestEmail = details?.data?.email;
   if (guestEmail) {
     const changes: MailRow[] = [];
     if (patch.room !== undefined && patch.room !== current.room) {
@@ -136,7 +139,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           'орієнтуйтесь на цей лист. Виникли питання? Зателефонуйте нам.',
       });
       mailed = res.ok;
-      if (!res.ok) console.error('Email про зміни не надіслано:', res.error);
+      if (!res.ok) console.error('Room change email was not accepted', { code: cur.code });
     }
   }
 

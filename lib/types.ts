@@ -64,6 +64,7 @@ export interface RoomBooking {
   status: BookingStatus;
   created_at?: string;
   email?: string | null;
+  confirmationEmailSent?: boolean;
   manual?: boolean;
 }
 

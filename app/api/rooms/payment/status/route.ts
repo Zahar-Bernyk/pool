@@ -33,7 +33,13 @@ export async function GET(req: Request) {
   if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const owner = UUID_RE.test(token) && token === data.id;
-  const { id: _id, name, ...rest } = data;
+  const { id, name, ...rest } = data;
+  const delivery = owner && rest.paid && rest.status === 'active'
+    ? await supabase.from('room_booking_confirmations').select('sent_at').eq('booking_id', id).maybeSingle()
+    : null;
+  const confirmationEmailSent = delivery?.data ? Boolean(delivery.data.sent_at) : undefined;
 
-  return NextResponse.json({ booking: owner ? { ...rest, name } : rest });
+  return NextResponse.json({ booking: owner ? { ...rest, name, confirmationEmailSent } : rest }, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
 }

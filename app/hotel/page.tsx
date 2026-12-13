@@ -144,10 +144,10 @@ function HotelInner() {
         const r = await fetch(`/api/rooms/payment/status?code=${code}${tok ? `&t=${tok}` : ''}`, { cache: 'no-store' });
         if (r.ok) {
           const j = await r.json();
-          if (!stop && j.booking?.paid) {
+          if (!stop && j.booking?.paid && j.booking.status === 'active') {
             setConfirmed(j.booking);
             setStep('confirm');
-            return;
+            if (j.booking.confirmationEmailSent !== false) return;
           }
         }
       } catch {
@@ -184,7 +184,8 @@ function HotelInner() {
       return;
     }
     if (!isValidEmail(email)) {
-      show('Вкажіть електронну пошту — на неї надійде підтвердження бронювання.');
+      show('Вкажіть електронну пошту для підтвердження бронювання.');
+      document.getElementById('booking-email')?.focus();
       return;
     }
     setPaying(true);
@@ -233,9 +234,8 @@ function HotelInner() {
         form.submit();
         return;
       }
-      setConfirmed(j.booking);
-      setStep('confirm');
       setPaying(false);
+      show('Сервіс оплати не відповів. Спробуйте ще раз.');
     } catch {
       setPaying(false);
       show('Помилка мережі. Спробуйте ще раз.');
@@ -252,6 +252,8 @@ function HotelInner() {
     setFirstName('');
     setLastName('');
     setPhone('');
+    setEmail('');
+    setPayToken('');
     setConfirmed(null);
   };
 
@@ -264,7 +266,7 @@ function HotelInner() {
 
       <div style={{ maxWidth: 900, margin: '0 auto', padding: '26px 20px 80px' }}>
         {!bookingsOpen && <PausedBanner />}
-        {bookingsOpen && (
+        {(bookingsOpen || confirmed) && (
         <>
         {/* Кроки */}
         <div className="steps-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 30 }}>
@@ -431,9 +433,16 @@ function HotelInner() {
               <label style={{ ...eyebrow, display: 'block', marginTop: 18 }}>Телефон</label>
               <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="097 030 53 01" inputMode="tel" autoComplete="tel" style={fieldStyle} />
 
-              <label style={{ ...eyebrow, display: 'block', marginTop: 18 }}>Електронна пошта</label>
+              <label htmlFor="booking-email" style={{ ...eyebrow, display: 'block', marginTop: 18 }}>Електронна пошта <span aria-hidden="true">*</span></label>
               <input
+                id="booking-email"
+                name="email"
                 value={email}
+                required
+                maxLength={254}
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-describedby="booking-email-hint"
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="olena@example.com"
                 inputMode="email"
@@ -441,8 +450,8 @@ function HotelInner() {
                 type="email"
                 style={fieldStyle}
               />
-              <div style={{ fontSize: 12, color: '#86868B', marginTop: 6 }}>
-                Надішлемо підтвердження бронювання та повідомимо, якщо щось зміниться.
+              <div id="booking-email-hint" style={{ fontSize: 13, color: '#6B6B6B', marginTop: 6 }}>
+                Після оплати надішлемо сюди підтвердження з кодом, датами та деталями проживання.
               </div>
             </div>
 
@@ -544,6 +553,14 @@ function HotelInner() {
                 <div style={{ fontSize: 12, color: '#86868B', marginTop: 8 }}>Покажіть цей код на рецепції</div>
               </div>
             </div>
+
+            {confirmed.confirmationEmailSent !== undefined && (
+              <p role="status" style={{ textAlign: 'center', color: '#646461', fontSize: 14, lineHeight: 1.55, margin: '18px 0 0' }}>
+                {confirmed.confirmationEmailSent
+                  ? 'Підтвердження відправлено на електронну пошту, вказану під час бронювання.'
+                  : 'Підтвердження надійде на електронну пошту. А поки можете зберегти PDF нижче.'}
+              </p>
+            )}
 
             <div className="ticket-hide-print" style={{ display: 'flex', gap: 12, marginTop: 24, flexWrap: 'wrap' }}>
               <button
