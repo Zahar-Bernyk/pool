@@ -51,11 +51,12 @@ type Selection={room:number;date:string};
 type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'};
 type Message={text:string;side:'you'|'ai'};
 
-export function OpsBoard({displayName,canEdit,journalMode=false}:{displayName:string;canEdit:boolean;journalMode?:boolean}) {
+export function OpsBoard({displayName,canEdit,journalMode=false,initialHotel,initialDay}:{displayName:string;canEdit:boolean;journalMode?:boolean;initialHotel?:Hotel;initialDay?:string}) {
   const calendarApi=journalMode?'/api/reservations/calendar':'/api/ops';
   const today=todayKyiv();
-  const [hotel,setHotel]=useState<Hotel>('manor'),[month,setMonth]=useState(today.slice(0,7));
-  const [activeDay,setActiveDay]=useState(today);
+  const initialDate=initialDay&&isCalendarDay(initialDay)?initialDay:today;
+  const [hotel,setHotel]=useState<Hotel>(initialHotel||'manor'),[month,setMonth]=useState(initialDate.slice(0,7));
+  const [activeDay,setActiveDay]=useState(initialDate);
   const [compact,setCompact]=useState(true);
   const [data,setData]=useState<Calendar|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
@@ -148,7 +149,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false}:{displayName:st
     const previous=previousHotelPrompt||undefined;
     const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:q,side:'you'}]);
     try{
-      const r=await fetch(`${calendarApi}/ai`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,prompt:q,previous})});
+      const r=await fetch(`${calendarApi}/ai`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,day:activeDay,prompt:q,previous})});
       const j=await r.json();if(!r.ok)throw new Error(j.error);
       if(stamp!==epoch.current)return;
       setMessages(old=>[...old,{text:j.message,side:'ai'}]);
