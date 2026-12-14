@@ -65,52 +65,43 @@
 .shell :is(button,a,select,summary),.center button{touch-action:manipulation}
 .shell :is(button,a,select):focus-visible,.center :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .shell svg{flex:none;vertical-align:middle}
-.tools,.searchBar,.rail,.activeFilters,.menu button,.menu a,.add,.tune,.group,.symbol,.searchBar form,.panelHead>div:first-child{display:flex;align-items:center}
+.tools,.searchBar,.activeFilters,.menu button,.menu a,.add,.tune,.group,.searchBar form,.panelHead>div:first-child{display:flex;align-items:center}
 .tools,.searchBar{gap:10px}
 .tools{justify-content:space-between}
 .tools .tabs{padding:4px;gap:2px;min-width:0;border-radius:16px;background:var(--j-soft)}
 .tools .tabs button{padding-inline:20px;border-radius:12px;letter-spacing:-.02em;font-size:15px;font-weight:560;color:var(--j-sub)}
 .tools .tabs button[aria-pressed=true]{background:var(--j-surface);color:var(--j-ink);box-shadow:0 1px 4px #00000012,0 0 0 .5px #00000008}
-.tabs button span{display:inline-block;margin:-5px 0 0 6px;line-height:1;font-size:16px}
 .add,.tune{justify-content:center;flex:none;cursor:pointer;gap:6px;border:0;font:inherit;font-weight:600;min-height:44px}
 .add{background:var(--j-ink);color:var(--j-bg);border-radius:28px;padding:0 18px;font-size:15px}
 .add svg{width:23px;height:23px}
-.searchBar{margin:14px 0 6px}
+.searchBar{margin:0 0 10px}
 .searchBar form,.searchBar select,.tune,.inlineChoice{
   border-radius:14px;min-height:44px;font:inherit;font-size:16px;min-width:0;
   border:1px solid var(--j-border);background:var(--j-surface);color:var(--j-ink)
 }
-.searchBar form{flex:1;gap:9px;padding:0 13px;color:var(--j-sub)}
+.searchBar form{flex:1;gap:8px;padding:0 3px 0 12px;color:var(--j-sub)}
 .searchBar form:focus-within{border-color:var(--j-sub)}
 .searchBar input[type=search]{margin:0;min-width:0;width:100%;font:inherit;line-height:1.3!important;border:0!important;outline:0!important;background:transparent!important;color:var(--j-ink);padding:10px 0}
 .searchBar input::placeholder{color:var(--j-sub);opacity:.87}
 .searchBar select,.inlineChoice{padding:7px 10px;max-width:42%}
-.tune{width:44px}
-.tune[aria-pressed=true]{background:var(--j-ink);color:var(--j-bg);border-color:transparent}
-.rail,.activeFilters{position:relative;gap:5px;scrollbar-width:none;overflow-x:auto;overscroll-behavior-x:contain;padding-block:4px}
-.rail::-webkit-scrollbar,.activeFilters::-webkit-scrollbar{display:none}
-.rail button,.activeFilters button{border:0;font:inherit;white-space:nowrap;cursor:pointer;flex:none}
-.rail button{font-size:14px;letter-spacing:-.018em;padding:0 14px;background:transparent;color:var(--j-sub);font-weight:540;min-height:38px;border-radius:99px}
-.rail button[aria-pressed=true]{background:var(--j-ink);color:var(--j-bg);font-weight:620}
-.rail button:focus-visible,.activeFilters button:focus-visible{outline-offset:-3px}
+.searchBar form .tune{border:none;min-height:40px;border-radius:12px;width:44px;background:transparent}
+.searchBar form .tune[aria-pressed=true]{background:var(--j-ink);color:var(--j-bg);border-color:transparent}
+.activeFilters{position:relative;gap:5px;scrollbar-width:none;overflow-x:auto;overscroll-behavior-x:contain;padding-block:4px}
+.activeFilters::-webkit-scrollbar{display:none}
+.activeFilters button{border:0;font:inherit;white-space:nowrap;cursor:pointer;flex:none}
+.activeFilters button:focus-visible{outline-offset:-3px}
 .activeFilters button{display:flex;align-items:center;gap:5px;background:var(--j-soft);color:var(--j-ink);font-size:13px;border-radius:9px;min-height:35px;padding:6px 10px}
 .activeFilters svg{width:16px}
 .panel{margin-top:14px;border-color:var(--j-border);background:var(--j-surface);scroll-margin-top:12px}
-.panelHead{padding:18px 20px;gap:8px;flex-wrap:wrap}
+.panelHead{padding:8px 20px;gap:8px;flex-wrap:wrap}
 .panelHead>div:first-child{gap:8px;flex-wrap:wrap}
 .panelHead small{font-size:13px;color:var(--j-sub);white-space:nowrap}
 .panelHead .inlineChoice{background:var(--j-bg);border-color:var(--j-border);font-size:14px;min-height:40px;padding-block:4px;border-radius:12px}
 .group{margin:0;background:var(--j-bg);border-block:1px solid var(--j-line);font-size:13px;line-height:1.3;font-weight:575;color:var(--j-sub);padding:9px 20px}
-.record{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(116px,auto) auto;align-items:center;background:var(--j-surface);color:var(--j-ink);border:none;width:100%;min-width:0;text-align:left;font:inherit;gap:12px;cursor:pointer;padding:16px 20px}
-.record+.record{border-top:1px solid var(--j-line)}
-.symbol{background:var(--j-soft);height:40px;width:40px;justify-content:center;border-radius:15px}
 .arrow{display:inline-flex;color:var(--j-sub);opacity:.65}
 .arrow svg{width:15px}
-.identity,.when,.row span{overflow-wrap:anywhere;min-width:0;line-height:1.32}
-.identity strong,.row strong{font-size:16px;font-weight:610;letter-spacing:-.02em}
-.identity small,.when small{display:block;font-size:13px;color:var(--j-sub);margin-top:4px}
-.when{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;font-weight:550}
-.when small{font-weight:435}
+.row span{overflow-wrap:anywhere;min-width:0;line-height:1.32}
+.row strong{font-size:16px;font-weight:610;letter-spacing:-.02em}
 .menu{display:grid;gap:2px;margin-top:16px}
 .menu button,.menu a{gap:14px;padding:14px 2px;text-align:left;border:none;border-top:1px solid var(--j-line);text-decoration:none;background:transparent;color:inherit;cursor:pointer;font:inherit;font-weight:510;min-height:52px}
 .menu :is(button,a) svg:last-child{margin-left:auto;color:var(--j-sub);width:15px}
@@ -124,42 +115,29 @@
 .empty{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;text-align:center;padding-block:15px}
 .empty p{width:100%;line-height:1.5;margin:0 0 8px}
 @media(hover:hover){
-  .record:hover,.menu :is(button,a):hover,.rail button[aria-pressed=false]:hover{background:var(--j-soft)}
+  .entry:hover,.menu :is(button,a):hover{background:var(--j-soft)}
   .tune:hover,.add:hover{opacity:.8}
 }
 @media(max-width:640px){
   .shell{padding-inline:14px}
-  .tools .tabs{flex:1;display:grid;grid-template-columns:1.25fr 1fr 1fr}
-  .tools .tabs button{min-width:0;padding-inline:4px;min-height:36px;font-size:14px}
   .add{height:44px;width:44px;padding:0}.add span{display:none}
-  .searchBar{margin-top:10px;gap:8px}
+  .searchBar,.tools{gap:8px}
   .searchBar select{max-width:40%;font-size:15px}
-  .shell[data-embedded=true] .searchBar :is(form,button:not([aria-pressed=true])){background:var(--j-soft);border-color:transparent}
-  .rail,.activeFilters{margin-inline:-14px;padding-inline:14px;gap:2px}
-  .rail button{font-size:14px;min-height:36px;padding-inline:10px}
+  .shell[data-embedded=true] .searchBar :is(form,.tune:not([aria-pressed=true])){background:var(--j-soft);border-color:transparent}
+  .activeFilters{margin-inline:-14px;padding-inline:14px;gap:2px}
   .activeFilters{gap:6px}
   .panel{margin:4px -14px 0;border:none;border-radius:0;background:var(--j-surface)}
-  .panelHead{align-items:center;padding:9px 14px 12px;gap:10px}
+  .panelHead{align-items:center;padding:4px 14px;gap:6px}
   .panelHead h2{font-size:20px}.panelHead small{font-size:12px}
-  .panelHead:has(select)>div:first-child,.panelHead:has(button)>div:first-child{display:grid;gap:2px}
   .group{font-size:13px;padding:9px 14px;background:var(--j-soft);border:0}
-  .record{grid-template-columns:minmax(0,1fr) minmax(80px,31%) 11px;gap:7px;padding:14px}
-  .record .symbol{display:none}
-  .identity strong{font-size:15.5px}
-  .identity small,.when small{font-size:12.5px;line-height:1.33}
   .arrow svg{width:13px}
-  .when{font-size:13px}
   .dialog{margin:auto auto 0;border-radius:26px 26px 0 0;width:100%;max-height:94dvh;padding:18px 16px max(24px,env(safe-area-inset-bottom))}
   .modalHead .ghost{width:40px;min-height:40px}
   .dialog .actions{gap:6px}.form .actions button{flex:1}
 }
 @media(max-width:370px){
-  .tools .tabs button{font-size:13px}
   .panelHead h2{font-size:18px}
   .panelHead .inlineChoice{font-size:14px;max-width:45%;padding-inline:4px}
-  .record{grid-template-columns:minmax(0,1fr) minmax(76px,32%);gap:6px}
-  .record .arrow{display:none}
-  .when,.when small{font-size:12px}
   .form .two{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-color-scheme:dark){
@@ -180,4 +158,79 @@
   background-size:6px 6px;background-position:right 16px center,right 12px center;
   background-repeat:no-repeat;padding-inline-end:31px;cursor:pointer;text-overflow:ellipsis
 }
-@media(max-width:380px){.rail button{padding-inline:9px}}
+
+/* One shared tap target per reservation, with the room number in a fixed column. */
+.tools .tabs{flex:1;display:grid;grid-template-columns:1.1fr 1.2fr .9fr;width:auto}
+.tools .tabs button{min-height:36px;font-size:15px;min-width:0;padding-inline:4px}
+.more,.groupToggle,.entry,.reveal{
+  cursor:pointer;display:flex;align-items:center;font:inherit;text-align:left;background:transparent;border:none;
+  color:var(--j-ink);line-height:1.32;margin:0
+}
+.more{background:var(--j-soft);justify-content:center;width:44px;height:44px;border-radius:50%}
+.kindSelect{
+  position:relative;display:flex;align-items:center;gap:5px;min-height:44px;font-size:14px;
+  font-weight:550;cursor:pointer;color:var(--j-ink)
+}
+.kindSelect:focus-within{outline:2px solid currentColor;border-radius:8px}
+.kindSelect svg{transform:rotate(90deg);width:14px;height:14px}
+.kindSelect select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.panel:has(.agenda){background:transparent!important;border:none;overflow:visible}
+.panel:has(.agenda) .panelHead{padding-inline:2px}
+.panelHead h2{font-size:17px;letter-spacing:-.02em}
+.agenda{display:grid;gap:13px}
+.block{min-width:0;background:var(--j-surface);border:1px solid var(--j-border);border-radius:20px;overflow:hidden}
+.block h3{margin:0;font-size:17px}
+.groupToggle,.entry{width:100%;min-width:0;box-sizing:border-box}
+.groupToggle{font-weight:640;letter-spacing:-.015em;gap:8px;min-height:50px;padding:11px 16px}
+.groupToggle span{
+  font-size:13px;letter-spacing:normal;font-weight:550;line-height:22px;min-width:22px;padding-inline:5px;
+  border-radius:15px;text-align:center;box-sizing:border-box;background:var(--j-soft);color:var(--j-sub)
+}
+.groupToggle svg{margin-left:auto;color:var(--j-sub);width:16px;height:16px}
+.groupToggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.entry{position:relative;padding:14px 16px;gap:13px}
+.entry+.entry:before,.block .entry:first-child:before{content:"";position:absolute;inset:0 0 auto 69px;height:1px;background:var(--j-line)}
+.block .entry:first-child:before{left:16px}
+.unit{
+  display:flex;align-items:center;justify-content:center;flex:none;font-weight:600;letter-spacing:-.025em;
+  font-size:16px;font-variant-numeric:tabular-nums;width:40px;height:40px;border-radius:13px;background:var(--j-soft)
+}
+.description{display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
+.description strong{font-size:16px;letter-spacing:-.018em;line-height:1.3;font-weight:570}
+.description>span{font-size:13.5px;line-height:1.35;color:var(--j-sub);font-variant-numeric:tabular-nums}
+.description>span:empty{display:none}
+.reveal{min-height:46px;justify-content:center;width:100%;font-size:14px;font-weight:550;border-top:1px solid var(--j-line)}
+.block :is(.entry,.groupToggle,.reveal):focus-visible{outline-offset:-3px}
+.entry:active,.groupToggle:active,.reveal:active,.more:active{background:var(--j-soft)}
+@media(min-width:760px){
+  .shell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-content:start;column-gap:20px}
+  .shell>:not(.tools,.searchBar,.dialog){grid-column:1/-1}
+  .searchBar{grid-area:2/2;margin:0}
+  .tools{grid-area:2/1}
+  .panel:has(.agenda){margin-top:10px}
+  .agenda{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .block:only-child{grid-column:1/-1}
+}
+@media(max-width:640px){
+  .tools .tabs button{font-size:14px}
+  .panel:has(.agenda){margin-inline:0}
+  .agenda{gap:11px}
+  .entry{gap:11px;padding:13px 14px}
+  .entry+.entry:before{left:63px}
+  .unit{width:38px;height:38px;border-radius:12px}
+  .groupToggle{padding:11px 14px}
+  .block .entry:first-child:before{left:14px}
+  .description strong{font-size:16px}
+  .activeFilters{flex-wrap:wrap;padding-top:9px}
+}
+@media(max-width:360px){
+  .tools .tabs button{font-size:13px;padding-inline:1px}
+  .shell{padding-inline:11px}
+  .panel:not(:has(.agenda)),.activeFilters{margin-inline:-11px}
+  .entry{gap:9px;padding-inline:12px}
+  .entry+.entry:before{left:59px}
+  .description strong{font-size:15px}
+  .description>span{font-size:13px}
+  .panelHead h2{font-size:16px}
+  .panelHead>div:first-child{gap:4px}
+}
