@@ -68,11 +68,16 @@ export async function POST(req:Request) {
   if(!body||typeof body.prompt!=='string'||body.prompt.trim().length<2||body.prompt.length>1500||!isHotel(body.hotel)||!monthValid(body.month)) return opsJson({error:'Вкажіть запит, готель і місяць.'},400);
   // getCalendarUser maps only journal superadmins to editors on this route.
   // journalStaff validates the bearer when present, with no fallback to a PIN or cookie.
-  const withWidget=body.widgets===true&&'restricted' in user&&user.restricted===false
-    &&new URL(req.url).pathname==='/api/reservations/calendar/ai'
-    &&/^Bearer \S+$/i.test(req.headers.get('authorization')||'');
+  const staffChat='restricted' in user&&user.restricted===false
+    &&new URL(req.url).pathname==='/api/reservations/calendar/ai';
+  const mobileWidget=staffChat&&body.widgets===true&&/^Bearer \S+$/i.test(req.headers.get('authorization')||'');
+  // Browser widgets require the staff session and same-origin JSON checked by
+  // opsInput. They cannot invoke Realtime reads or search online guest names.
+  const deskWidget=staffChat&&body.widgets==='desk'&&!req.headers.has('authorization')
+    &&req.headers.get('sec-fetch-site')==='same-origin';
+  const withWidget=mobileWidget||deskWidget;
   const hasVoiceRead=Object.hasOwn(body,'voice_read');
-  if(hasVoiceRead&&!withWidget) return opsJson({error:'Потрібен доступ до голосового режиму.'},403);
+  if(hasVoiceRead&&!mobileWidget) return opsJson({error:'Потрібен доступ до голосового режиму.'},403);
   const voice=hasVoiceRead?parseVoiceRead(body.voice_read):null;
   if(hasVoiceRead&&!voice) return opsJson({error:'Уточніть тип запиту, дати або умови пошуку.'},400);
   const prompt=body.prompt.trim();
@@ -113,7 +118,7 @@ export async function POST(req:Request) {
       if(!range)return opsJson({message:'Вкажіть точні дати. AI може перевірити до 92 ночей за раз.',proposal:null,scope:'hotel'});
       const departures=mode==='departures'||mode==='movements';
       // Keep online guest names out of the model, ordinary room lists and web chat.
-      const includeWebNames=withWidget&&voice?.guest!==undefined;
+      const includeWebNames=mobileWidget&&voice?.guest!==undefined;
       const rangeCalendar=includeWebNames
         ?await loadCalendarRange(body.hotel,range.start,range.end,departures,true)
         :await loadCalendarRange(body.hotel,range.start,range.end,departures);

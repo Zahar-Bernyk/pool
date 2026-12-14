@@ -234,3 +234,20 @@
   .panelHead h2{font-size:16px}
   .panelHead>div:first-child{gap:4px}
 }
+
+.shell[data-workspace=true]{--j-bg:var(--paper);--j-surface:var(--surface);--j-soft:var(--soft);--j-ink:var(--ink);--j-sub:var(--muted);--j-border:var(--line);min-height:var(--desk-height);padding-top:22px;padding-inline:max(20px,calc((100% - 1100px)/2))}
+.shortcuts{display:none}
+@media(min-width:1020px){
+  .shell[data-workspace=true] .more{display:none}
+  .shortcuts{display:flex;gap:6px;margin-top:12px}
+  .shortcuts button{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:20px;font:inherit;font-size:13px;padding:7px 12px;background:var(--surface);color:var(--ink);cursor:pointer}
+  .shortcuts button:hover{background:var(--soft)}
+  .shortcuts button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+  .shortcuts svg{width:16px;height:16px}
+}
+@media(max-width:640px){
+  .shell[data-workspace=true]{padding:12px 14px 32px}
+}
+
+.shell[data-workspace=true] .add{color:var(--paper);background:var(--ink)}
+.badge{width:50px;height:50px;display:grid;place-items:center;background:white;color:#19191c;border-radius:14px;border:1px solid #e6e6ea;box-shadow:0 3px 8px #0001}

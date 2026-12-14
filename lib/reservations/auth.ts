@@ -3,12 +3,28 @@ import { createHmac } from 'node:crypto';
 import { cookies,headers } from 'next/headers';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStaff,type Staff } from '@/lib/events/auth';
+import { isAdminEmail } from '@/lib/supabase/admin-access';
 import { journalHost } from './types';
 
 export const mobileCookie='__Host-pmaietok-staff';
 export const journalHostAllowed=()=>process.env.VERCEL_ENV!=='production'||headers().get('host')?.toLowerCase()===journalHost;
 
+const deskPaths=new Set(['','/overview','/events','/ai','/calendar','/calendar/ai',
+  '/calendar/batch','/calendar/plan','/voice-note'].map(suffix=>'/api/reservations'+suffix));
+
 export async function journalStaff(req?:Request):Promise<Staff|null> {
+  const host=headers().get('host')?.toLowerCase();
+  if(host==='pidgoretskyymaietok.com'||host==='www.pidgoretskyymaietok.com') {
+    // /admin has a Supabase browser session. Keep PIN, app bearer and private
+    // WKWebView cookies out of this path. Verify both permissions on every call.
+    if(!req || !deskPaths.has(new URL(req.url).pathname) ||
+      req.headers.has('authorization') || req.headers.get('host')?.toLowerCase()!==host ||
+      (req.method!=='GET' && req.method!=='POST'))return null;
+    const origin=req.headers.get('origin'), source=req.headers.get('sec-fetch-site');
+    if((source && source!=='same-origin') || ((req.method==='POST'||origin!==null) && origin!=='https://'+host))return null;
+    const staff=await getStaff();
+    return staff&&isAdminEmail(staff.email)?staff:null;
+  }
   if(!journalHostAllowed())return null;
   const token=cookies().get(mobileCookie)?.value;
   if(req?.headers.has('authorization'))return getStaff(req,true);

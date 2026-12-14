@@ -1,0 +1,101 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {hotelNames,type Hotel} from '@/lib/ops/types';
+import type {ShiftData} from '@/lib/ops/shift-check';
+import type {JournalStart} from '@/app/reservations/journal';
+import {Icon} from './Icon';
+import css from './desk.module.css';
+
+const when=new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'short',timeZone:'Europe/Kyiv'});
+const clock=new Intl.DateTimeFormat('uk-UA',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Kyiv'});
+const date=(day:string)=>when.format(new Date(day+'T12:00:00Z'));
+type Snapshot=ShiftData&{advice?:string;checkedAt:number};
+type Props={canEdit:boolean;aiEnabled:boolean;events:string;onCalendar:(hotel:Hotel,day:string,room?:number)=>void;onJournal:(start:JournalStart)=>void};
+const status={free:'Вільно',booking:'Заброньовано',closed:'Закрито',hold:'Очікує оплати'};
+export function Overview({canEdit,aiEnabled,onCalendar,onJournal,events}:Props) {
+  const [shift,setShift]=useState<Snapshot>(),[error,setError]=useState('');
+  const [pending,setPending]=useState<'advice'|'refresh'|null>(null);
+  const [expanded,expand]=useState(false);
+  const request=useRef<AbortController|null>(null);
+  const read=useCallback(async(advice=false)=>{
+    if(request.current)return;
+    const c=new AbortController();request.current=c;
+    const timer=setTimeout(()=>c.abort(),30000);
+    setError('');setPending(advice?'advice':'refresh');
+    try {
+      const res=await fetch('/api/reservations/overview',{cache:'no-store',signal:c.signal,...(advice?
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'advice'})}:{})});
+      const body=await res.json();
+      if(request.current!==c)return;
+      if(!res.ok){if(res.status===401||res.status===403)setShift(undefined);setError(body.error||'Оновіть огляд.');return;}
+      setShift(body);
+      if(advice&&!body.advice)setError('Порада AI тимчасово недоступна. Дані зміни оновлено.');
+    } catch {if(request.current===c)setError('Немає зв’язку. Спробуйте оновити огляд.');}
+    finally {clearTimeout(timer);if(request.current===c){request.current=null;setPending(null);}}
+  },[]);
+  useEffect(()=>{
+    void read();
+    const wake=()=>{if(!document.hidden)void read();};
+    const t=setInterval(wake,120000);
+    document.addEventListener('visibilitychange',wake);
+    return ()=>{clearInterval(t);document.removeEventListener('visibilitychange',wake);request.current?.abort();request.current=null;};
+  },[read]);
+  const metrics=shift?[
+    {label:'Заїзди',icon:'arrive',focus:'arrival',value:shift.hotels.reduce((sum,h)=>sum+h.arrivals,0)},
+    {label:'Виїзди',icon:'leave',focus:'departure',value:shift.hotels.reduce((sum,h)=>sum+h.departures,0)},
+    {label:'Події',icon:'events',focus:'event',value:shift.events},
+    {label:'Замовлення',icon:'orders',focus:'order',value:shift.orders}
+  ] as const:[];
+  const hasHold=shift?.hotels.some(h=>h.rooms?.some(r=>r.state==='hold'));
+  return <main className={css.overview}>
+    <div className={css.row}>
+      <h2>Сьогодні</h2>
+      <div className={css.refresh}>
+        {shift&&<span>Оновлено о {clock.format(shift.checkedAt*1000)}</span>}
+        <button type="button" aria-label="Оновити огляд" title="Оновити огляд" className={css.icon} onClick={()=>read()} disabled={!!pending}><Icon name="refresh" size={17}/></button>
+      </div>
+    </div>
+    {error&&<p className={css.problem} role="alert">{error} <button onClick={()=>read()} disabled={!!pending}>Оновити</button></p>}
+    {!shift&&!error&&<p role="status" className={css.message}>Перевіряємо бронювання…</p>}
+    {shift&&<>
+      <div className={css.metrics}>
+        {metrics.map(({label,icon,focus,value})=>{
+          if(value==null)return null;
+          const item=<><span><Icon name={icon} size={18}/>{label}</span><strong>{value}</strong>{canEdit&&<Icon name="arrow" size={15}/>}</>;
+          return canEdit?<button type="button" key={focus} onClick={()=>onJournal({focus,confirmed:focus==='event'||focus==='order'})}>{item}</button>:<div key={focus}>{item}</div>;
+        })}
+      </div>
+      <div className={css.columns}>
+        <section className={css.rooms}>
+          <h3>Номери на сьогодні</h3>
+          <div className={css.legend}>{(Object.keys(status) as (keyof typeof status)[]).map(state=>
+            state==='hold'&&!hasHold?null:<span key={state}><i data-state={state}/>{status[state]}</span>)}</div>
+          {shift.hotels.map(({hotel,free,total,rooms})=><section className={css.hotel} key={hotel}>
+            <button className={css.hotelName} onClick={()=>onCalendar(hotel,shift.day)}>
+              <strong>{hotelNames[hotel]}</strong><span>Вільно {free} з {total}</span><Icon name="arrow" size={16}/>
+            </button>
+            <div className={css.roomGrid}>{rooms?.map(({number,state})=>{
+              const house=hotel==='manor'&&number>=901&&number<=903;
+              const name=house?'Будинок '+(number-900):'№'+number;
+              return <button type="button" key={number} data-state={state} data-house={house} onClick={()=>onCalendar(hotel,shift.day,number)}
+                title={name+' · '+status[state]} aria-label={hotelNames[hotel]+' '+name+' · '+status[state]}>{house?name:number}</button>;
+            })}</div>
+          </section>)}
+        </section>
+        <section className={css.issues}>
+          <h3>Перевірка зміни</h3>
+          <p>{date(shift.day)} → {date(shift.through)}</p>
+          {!shift.findings.length&&<div className={css.clear}><Icon name="check"/>Накладок не виявлено</div>}
+          <div>{shift.findings.slice(0,expanded?undefined:3).map(f=>{
+            const item=<><span><small>{date(f.day)}</small><strong>{f.title}</strong><span>{f.detail}</span></span><Icon name="arrow" size={16}/></>;
+            if(f.hotel)return <button key={f.id} className={css.finding} onClick={()=>onCalendar(f.hotel!,f.day,f.room)}>{item}</button>;
+            return canEdit?<button key={f.id} className={css.finding} onClick={()=>onJournal(f.day===shift.day?{focus:'event'}:{upcomingEvents:true})}>{item}</button>:
+              <a key={f.id} href={events} className={css.finding}>{item}</a>;
+          })}</div>
+          {shift.findings.length>3&&<button className={css.expand} onClick={()=>expand(!expanded)}>{expanded?'Згорнути':'Показати всі ('+shift.findings.length+')'}</button>}
+          {shift.advice&&<p className={css.advice} role="status">{shift.advice}</p>}
+          {canEdit&&aiEnabled&&<button className={css.ask} type="button" onClick={()=>read(true)} disabled={!!pending}><Icon name="spark" size={18}/>{pending==='advice'?'Аналізую зміну…':'Що перевірити спочатку?'}</button>}
+        </section>
+      </div>
+    </>}
+  </main>;
+}

@@ -335,3 +335,112 @@
   .embedded .dateJump svg { display:none; }
   .embedded .dateJump { padding-inline:3px; justify-content:center; font-size:13px; }
 }
+
+/* Shared admin shell. Standalone PIN and native web views keep their own chrome. */
+.shell.desk {
+  --paper: inherit;
+  --soft: inherit;
+  --line: inherit;
+  --ink: inherit;
+  --muted: inherit;
+  color-scheme: inherit;
+  min-height: 0;
+  min-width: 0;
+  padding: 20px 24px 24px;
+  font-family: inherit;
+  background: transparent;
+}
+.desk :focus-visible { outline-color: var(--ink); }
+.desk .toolbar { margin-bottom: 16px; }
+.desk .board, .desk .dialog, .desk .dateJump, .desk .dateJumpForm input,
+.desk .secondary, .desk .iconButton, .desk .month input,
+.desk .form input:not([type=checkbox]), .desk .form textarea, .desk .form select {
+  background: var(--surface);
+}
+.desk .primary, .desk .weekDays button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.desk .primary:not(:disabled):hover { background: var(--ink); opacity: .82; }
+.desk .tabs button, .desk .density button { font-size: 13px; font-weight: 600; }
+.desk .tabs button { min-height: 36px; }
+.desk :is(.tabs,.density) button[aria-pressed=true] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0000000b;
+}
+.desk .legend i:not(.dotBooked):not(.dotClosed), .desk .day:not(.closed):not(.booked) { background: var(--surface); }
+.desk .boardHeader { padding: 16px 18px 12px; }
+.desk .boardHeader h2 { font-size: 17px; font-weight: 630; letter-spacing: -.025em; }
+.desk .legend { padding: 2px 18px 14px; }
+.deskDates, .deskRange { display: flex; align-items: center; gap: 10px; }
+.deskDates { flex-wrap: wrap; width: 100%; }
+.deskRange { margin-right: auto; }
+.deskRange .iconButton { width: 34px; min-height: 34px; font-size: 22px !important; }
+.deskDates .month { gap: 2px; }
+.desk .month input { height: 35px; font-size: 13px; }
+.desk .scroll {
+  max-height: max(330px,calc(100dvh - 286px));
+  overflow: auto;
+  scrollbar-color: var(--line) var(--surface);
+}
+.desk .grid thead th, .desk .grid .room { background: var(--soft); }
+.desk .grid thead th[data-active] { background: var(--ink); color: var(--paper); box-shadow: none; }
+.desk .grid thead th[data-active] strong { color: inherit; }
+.desk .grid tr > :last-child { border-right: none; }
+.desk .grid tbody tr:last-child > * { border-bottom: none; }
+.desk .grid .day:is(:hover,:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+.desk .compactGrid { min-width: 760px; }
+.desk .compactGrid .day { align-items: center; font-size: 11px !important; font-weight: 550; }
+.desk .weekGrid { width: 100%; min-width: 640px; }
+.weekGrid td, .weekGrid thead th:not(.room) { width: auto; min-width: 0; }
+.weekGrid .room { width: clamp(124px, 13vw, 184px); min-width: 0; padding: 6px 10px; }
+.weekGrid .room strong { font-size: 13px; }
+.weekGrid .room small { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 400; }
+.weekGrid td { height: 46px; }
+.weekGrid .day {
+  min-height: 46px;
+  font-size: 12px !important;
+  line-height: 1.25;
+  font-weight: 550;
+  padding: 5px 7px;
+  gap: 1px;
+}
+.weekGrid .day span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk .dialog { margin: auto; }
+.desk .dialog h2 { font-size: 20px; line-height: 1.25; }
+.desk .entry { overflow-wrap: anywhere; }
+.desk .entry p { white-space: pre-wrap; font-size: 13px; }
+@media (prefers-color-scheme: dark) {
+  .shell.desk {
+    --green: #173426;
+    --green-ink: #b4e4c6;
+    --orange: #442916;
+    --orange-ink: #ffce9d;
+  }
+  .desk .dotBooked { border-color: #2f6245; }
+  .desk .dotClosed { border-color: #87562d; }
+}
+@media (max-width: 900px) {
+  .shell.desk { padding: 10px 14px 20px; }
+  .desk .tabs button { font-size: 14px; min-height: 42px; }
+  .desk .toolbar { margin-bottom: 10px; }
+  .desk .legend { padding: 0 12px 12px; }
+  .desk .dialog { margin: auto auto max(9px, env(safe-area-inset-bottom)); }
+  .desk .roomCard { background: var(--surface); }
+  .desk .roomCard:is(:focus-visible,:hover) { background: var(--soft); }
+}
+@media (max-width: 355px) {
+  .shell.desk { padding-inline: 8px; }
+  .desk .tabs button { font-size: 13px; }
+  .desk .mobileDayTitle { flex-wrap: wrap; }
+}
+.desk .day[data-note] { position: relative; }
+.desk .day[data-note]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  border-radius: 50%;
+}

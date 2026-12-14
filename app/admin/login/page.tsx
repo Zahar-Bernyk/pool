@@ -3,13 +3,25 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { SERIF, SANS, fieldStyle, primaryBtnFull, eyebrow } from '@/lib/ui';
+import styles from './login.module.css';
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={null}>
-      <LoginInner />
-    </Suspense>
+    <main className={styles.page}>
+      <section className={styles.panel}>
+        <div className={styles.mark} aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="40" height="40" fill="none">
+            <path d="M4 25V7h1.4L16 21 26.6 7H28v18" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+        <h1>Підгорецький Маєток</h1>
+        <p>Вхід для персоналу</p>
+        <Suspense fallback={<p>Завантаження…</p>}>
+          <LoginInner />
+        </Suspense>
+        <a href="/booking">Повернутися до бронювання</a>
+      </section>
+    </main>
   );
 }
 
@@ -23,93 +35,59 @@ function LoginInner() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (busy) return;
     setErr('');
-    if (!name.trim()) {
-      setErr('Вкажіть імʼя та прізвище.');
+    if (!name.trim() || !email.trim() || !password) {
+      setErr('Заповніть усі поля.');
       return;
     }
     setBusy(true);
-    const supabase = createClient();
-    // Дозволяємо вводити лише логін (без @) — домен додається автоматично.
-    const raw = email.trim();
-    const loginEmail = raw.includes('@') ? raw : `${raw}@pidgoretskyymaietok.com`;
-    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
-    if (error) {
-      setBusy(false);
-      setErr('Невірний логін або пароль.');
-      return;
-    }
-    // Запис у журнал входів (хто + коли). Не блокуємо вхід, якщо не вдалося.
     try {
-      await supabase.from('login_log').insert({ name: name.trim() });
+      const supabase = createClient();
+      const raw = email.trim();
+      const loginEmail = raw.includes('@') ? raw : `${raw}@pidgoretskyymaietok.com`;
+      const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
+      if (error) {
+        setErr('Перевірте логін і пароль.');
+        setBusy(false);
+        return;
+      }
+      // Recording a successful sign-in must not block access if logging fails.
+      try {
+        await supabase.from('login_log').insert({ name: name.trim() });
+      } catch {
+        // The session is already active.
+      }
+      const path = params.get('next') === '/admin/live' ? '/admin/live' : '/admin';
+      const route = new URLSearchParams();
+      for (const key of ['view', 'day', 'hotel']) {
+        const value = params.get(key);
+        if (value) route.set(key, value);
+      }
+      router.replace(route.size ? `${path}?${route}` : path);
+      router.refresh();
     } catch {
-      /* ignore */
+      setBusy(false);
+      setErr('Не вдалося увійти. Перевірте з’єднання та спробуйте ще раз.');
     }
-    const next = params.get('next') || '/admin';
-    router.replace(next);
-    router.refresh();
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        background: '#FFFFFF',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 22,
-        fontFamily: SANS,
-        color: '#1D1D1F',
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: 380 }}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{ fontFamily: SERIF, fontSize: 28, fontWeight: 600 }}>Підгорецький Маєток</div>
-          <div style={{ ...eyebrow, marginTop: 4, letterSpacing: '0.2em' }}>Адмін-панель басейну</div>
-        </div>
-        <div style={{ background: '#fff', border: '1px solid #E8E8ED', borderRadius: 16, padding: 26 }}>
-          <label style={eyebrow}>Імʼя та прізвище</label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            type="text"
-            autoComplete="name"
-            placeholder="Ваше імʼя та прізвище"
-            style={fieldStyle}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          <label style={{ ...eyebrow, display: 'block', marginTop: 16 }}>Логін</label>
-          <input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            type="text"
-            autoComplete="username"
-            placeholder="login"
-            style={fieldStyle}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          <label style={{ ...eyebrow, display: 'block', marginTop: 16 }}>Пароль</label>
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            autoComplete="current-password"
-            placeholder="password"
-            style={fieldStyle}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          {err && <div style={{ color: '#C07A6E', fontSize: 13, marginTop: 12 }}>{err}</div>}
-          <button onClick={submit} disabled={busy} style={{ ...primaryBtnFull, marginTop: 20 }}>
-            {busy ? 'Вхід…' : 'Увійти'}
-          </button>
-        </div>
-        <div style={{ textAlign: 'center', marginTop: 16 }}>
-          <a href="/booking" style={{ fontSize: 13, color: '#86868B' }}>
-            ← До бронювання
-          </a>
-        </div>
-      </div>
-    </div>
+    <form onSubmit={event => { event.preventDefault(); void submit(); }} aria-busy={busy}>
+      <label>
+        Ім’я та прізвище
+        <input value={name} onChange={event => setName(event.target.value)} name="name" autoComplete="name" placeholder="Ваше ім’я та прізвище" required />
+      </label>
+      <label>
+        Логін або пошта
+        <input value={email} onChange={event => setEmail(event.target.value)} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Робочий логін" required />
+      </label>
+      <label>
+        Пароль
+        <input value={password} onChange={event => setPassword(event.target.value)} name="password" type="password" autoComplete="current-password" required />
+      </label>
+      {err && <div role="alert">{err}</div>}
+      <button type="submit" disabled={busy}>{busy ? 'Вхід…' : 'Увійти'}</button>
+    </form>
   );
 }

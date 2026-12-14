@@ -101,6 +101,11 @@ const {checkShift}=load(resolve(__dirname,'../lib/ops/shift-check.ts'));
     {hotel:'opal',total:2,free:1,arrivals:0,departures:0}],events:2,findings:[]});
   assert.deepEqual(await checkShift(today,true),{...report,orders:1});
 
+  const mapped=await checkShift(today,false,true);
+  assert.deepEqual(mapped.hotels[0].rooms.map(r=>r.state),['booking','booking','closed','booking','booking','free','hold','booking','free','free']);
+  for(const h of mapped.hotels)assert.equal(h.rooms.filter(r=>r.state==='free').length,h.free);
+  assert.doesNotMatch(JSON.stringify(mapped),/PRIVATE|share-a|share-b|manual|orders/);
+
   data.ops_entries.push(stay('over',901,{sharing:'men'}),stay('closed',23),
     stay('web-clash',24),stay('a',902,{sharing:'men',check_out:'2026-12-18'}),
     stay('b',902,{sharing:'women',check_in:tomorrow,check_out:'2026-12-17'}),

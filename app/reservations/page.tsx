@@ -1,6 +1,7 @@
 import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
 import {journalHostAllowed,journalStaff} from '@/lib/reservations/auth';
+import {WebDesk} from '@/app/admin/desk/WebDesk';
 import {OpsBoard} from '@/app/ops-forclients/ops-board';
 import {Journal,JournalLogin} from './journal';
 import styles from './journal.module.css';
@@ -15,6 +16,9 @@ export default async function Page({searchParams}:{searchParams:{view?:string;ap
   const name=staff.fullName||staff.email;
   const canEdit=staff.role==='superadmin';
   const embedded=searchParams.app==='1';
+  if(!embedded)return <WebDesk site="reservations" email={staff.email} name={name} role={staff.role}
+    initialView={searchParams.view} initialHotel={isHotel(searchParams.hotel)?searchParams.hotel:undefined}
+    initialDay={isoDate(searchParams.day)?searchParams.day:undefined} aiEnabled={Boolean(process.env.OPENAI_API_KEY)}/>;
   if(searchParams.view==='calendar')return <OpsBoard displayName={name} canEdit={canEdit} journalMode embedded={embedded}
     initialHotel={isHotel(searchParams.hotel)?searchParams.hotel:undefined}
     initialDay={isoDate(searchParams.day)?searchParams.day:undefined}/>;

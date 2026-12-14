@@ -12,12 +12,14 @@ export type ShiftFinding = {
   detail: string;
   day: string;
   hotel?: Hotel;
+  room?: number;
   destination: 'ops_calendar' | 'events' | 'journal' | 'pool';
 };
+export type RoomState={number:number;state:'free'|'closed'|'booking'|'hold'};
 export type ShiftData = {
   day: string;
   through: string;
-  hotels: Array<{hotel: Hotel; free: number; total: number; arrivals: number; departures: number}>;
+  hotels: Array<{hotel: Hotel; free: number; total: number; arrivals: number; departures: number; rooms?:RoomState[]}>;
   events: number;
   orders?: number;
   findings: ShiftFinding[];
@@ -96,7 +98,7 @@ function eventIssues(active: Occasion[], day: string): ShiftFinding[] {
 
 // The caller resolves the Kyiv business date and checks the staff role.
 // No expiry jobs, mutations, customer messages or model calls during a scan.
-export async function checkShift(day: string, superadmin: boolean): Promise<ShiftData> {
+export async function checkShift(day: string, superadmin: boolean, roomMap=false): Promise<ShiftData> {
   if (!isoDate(day)) throw Error('Invalid shift date');
   const through = addDays(day, 7);
   const db = createAdminClient();
@@ -152,7 +154,14 @@ export async function checkShift(day: string, superadmin: boolean): Promise<Shif
       arrivals += stays.filter(s => s.kind === 'booking' && s.start === day).length;
       departures += stays.filter(s => s.kind === 'booking' && s.end === day).length;
     }
-    return {hotel,free,total:rooms.length,arrivals,departures};
+    const summary={hotel,free,total:rooms.length,arrivals,departures};
+    if(!roomMap)return summary;
+    const map=rooms.sort((a,b)=>a.number-b.number).map(({number,stays}):RoomState=>{
+      const nights=stays.filter(s=>s.start<=day&&s.end>day);
+      return {number,state:nights.some(s=>s.kind==='closed')?'closed':
+        nights.some(s=>s.kind==='booking')?'booking':nights.length?'hold':'free'};
+    });
+    return {...summary,rooms:map};
   });
 
   const occasions: Occasion[] = complete(events);
@@ -165,7 +174,9 @@ export async function checkShift(day: string, superadmin: boolean): Promise<Shif
     // Checkout is exclusive for hotel nights. Both dates count for events.
     for (const unit of units.values()) {
       const occupied = unit.stays.filter(s => s.kind !== 'hold' && s.start <= date && date < s.end);
-      remember(roomIssue(unit, date, occupied));
+      const issue=roomIssue(unit,date,occupied);
+      if(issue&&roomMap)issue.room=unit.number;
+      remember(issue);
     }
     const active = occasions.filter(e => e.event_date <= date && date <= (e.end_date || e.event_date));
     if (date === day) todayEvents = active.filter(e => e.status === 'confirmed').length;
