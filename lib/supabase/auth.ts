@@ -1,3 +1,4 @@
+import { isAdminEmail } from './admin-access';
 import { createClient } from './server';
 
 /**
@@ -16,11 +17,5 @@ export async function getAdminEmail(): Promise<string | null> {
 
   if (!user?.email) return null;
 
-  const allow = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (allow.length === 0) return user.email; // не налаштовано → пускаємо всіх авторизованих
-  return allow.includes(user.email.toLowerCase()) ? user.email : null;
+  return isAdminEmail(user.email) ? user.email : null;
 }

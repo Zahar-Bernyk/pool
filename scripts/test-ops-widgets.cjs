@@ -40,8 +40,20 @@ const mappings={
     opsJson:(body,status=200)=>Response.json(body,{status}),
   },
 };
+const deskCalls=[];
+let mockClientReply;
 const mockFetch=async(url,request)=>{
   const payload=JSON.parse(request.body);
+  if(url.startsWith('/')){
+    // A prompt can read or propose, never call a mutation route.
+    assert.ok([mobile, '/api/reservations/calendar/plan', '/api/reservations/ai'].includes(url));
+    assert.equal(request.credentials,'same-origin');
+    assert.equal(request.method,'POST');
+    deskCalls.push({url, payload});
+    if(mockClientReply)return Response.json(mockClientReply);
+    return POST(new Request('https://example.test'+url,{method:'POST',body:request.body,
+      headers:{...request.headers,'sec-fetch-site':'same-origin'}}));
+  }
   assert.equal(payload.text.format.name,'hotel_ops_scope');
   asked.push(payload.input);
   const scope={decision:'hotel_question',read_mode:mode,guest_filter:filter,guest_count:count,range_start:start,range_end:end};
@@ -66,9 +78,9 @@ function load(file){
 const {POST}=load('app/api/ops/ai/route.ts');
 const {bookingDay,calendarAnswer}=load('lib/ops/widgets.ts');
 const {todayKyiv,addDays}=load('lib/ops/types.ts');
-async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200,body={}}={}){
+async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200,body={},headers={}}={}){
   const res=await POST(new Request('https://example.test'+path,{
-    method:'POST',headers:bearer?{authorization:'Bearer fixture'}:{},
+    method:'POST',headers:bearer?{authorization:'Bearer fixture'}:headers,
     body:JSON.stringify({hotel,month:'2026-12',day:start,prompt,widgets,...body}),
   }));
   assert.equal(res.status,status);
@@ -180,6 +192,16 @@ async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200,
     assert.ok(!('widget' in reply));
     assert.doesNotMatch(JSON.stringify(reply),/Проба|Фіктивний|88888888/);
   }
+  const desk={bearer:false,widgets:'desk',headers:{'sec-fetch-site':'same-origin'}};
+  assert.deepEqual((await request('Зайняті номери 13 грудня',desk)).widget,booked);
+  assert.deepEqual(rangeCalls.at(-1),[hotel,start,end,false]);
+  await request('Бронювання',{...desk,body:{voice_read:direct},status:403});
+  for(const overrides of [{headers:{}},{headers:{'sec-fetch-site':'cross-site'}},{path:'/api/ops/ai'},{bearer:true}]) {
+    const reply=await request('Зайняті номери 13 грудня',{...desk,...overrides});
+    assert.ok(!('widget' in reply));
+  }
+  role='viewer';await request('Бронювання',{...desk,status:403});role='editor';
+  user=false;await request('Бронювання',{...desk,status:401});user=true;
   assert.doesNotMatch(JSON.stringify(asked),/Проба|Фіктивний|SECRET_NOTE|WebContact|88888888/);
   mode='movements';
   assert.deepEqual((await request('Заїзди і виїзди')).widget.items.map(x=>x.kind+':'+x.room),['departure:21','arrival:23','arrival:25']);
@@ -205,5 +227,33 @@ async function request(prompt, {path=mobile,bearer=true,widgets=true,status=200,
   assert.equal(outside.scope,'outside');assert.ok(!outside.widget);
   role='viewer';await request('Бронювання на сьогодні',{status:403});
   user=false;await request('Бронювання на сьогодні',{status:401});
+  user=true;role="editor";
+  const {askChat}=load('app/admin/desk/chat-request.ts');
+  const ask=(prompt,options={})=>askChat({hotel,day:start,prompt,journal:false,photo:'',group:false,
+    signal:new AbortController().signal,...options});
+  const search=await ask('Покажи список усіх бронювань на '+start);
+  assert.deepEqual(search.widget,booked);
+  assert.equal(deskCalls.length,1);
+  assert.equal(deskCalls[0].url,mobile);
+  assert.equal(deskCalls[0].payload.widgets,'desk');
+  assert.equal(deskCalls[0].payload.month,'2026-12');
+  assert.equal(search.proposal,undefined);
+  await assert.rejects(ask('а'.repeat(1501)));
+  await assert.rejects(ask('б'.repeat(6001),{group:true}));
+  await assert.rejects(ask('в'.repeat(1201),{journal:true}));
+  assert.equal(deskCalls.length,1);
+  const proposal={action:'cancel',id,version:4};
+  mockClientReply={message:'Чернетка',proposal};
+  await assert.rejects(ask('Скасувати бронювання'));
+  mockClientReply.review={checkIn:start,checkOut:end,roomName:'№22',guests:['Тест']};
+  assert.deepEqual((await ask('Скасувати бронювання')).proposal.change,proposal);
+  mockClientReply={message:'План',lines:[{change:proposal}],issues:[]};
+  assert.equal((await ask('',{photo:'fixture'})).plan.lines.length,1);
+  assert.equal(deskCalls.at(-1).url,mobile.replace('/ai','/plan'));
+  mockClientReply={message:'Зведення'};
+  assert.equal((await ask('Замовлення за місяць',{journal:true})).message,'Зведення');
+  assert.deepEqual(deskCalls.at(-1),{url:'/api/reservations/ai',payload:{prompt:'Замовлення за місяць',section:'orders'}});
+  assert.equal(deskCalls.length,5);
+  console.log('Verified staff desk lookup, input limits, isolated journal reports and draft-only chat requests.');
   console.log('Verified mobile widget privacy, date boundaries, active stays, vacancies, movements, room and guest filters, scope and limits.');
 })().catch(error=>{console.error(error);process.exitCode=1});

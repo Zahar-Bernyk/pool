@@ -1,0 +1,81 @@
+.note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  color: var(--ink);
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls,
+.options,
+.options > div,
+.note button,
+.wave {
+  display: flex;
+  align-items: center;
+}
+
+.controls {
+  gap: 8px;
+  padding: 5px;
+  border-radius: 26px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.note button {
+  justify-content: center;
+  color: var(--ink);
+  background: var(--soft);
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  font: inherit;
+}
+
+.note button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.note button:active { opacity: .72; }
+.note .submit { color: var(--surface); background: var(--ink); }
+
+.wave {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  gap: 3px;
+  overflow: hidden;
+  justify-content: flex-end;
+}
+
+.wave i {
+  background: currentColor;
+  opacity: .65;
+  border-radius: 2px;
+  flex: 1 0 3px;
+  max-width: 5px;
+}
+
+.clock { font-size: 13px; }
+.status { font-size: 13px; line-height: 1.35; padding: 4px 8px; }
+
+.options {
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding-inline: 4px;
+}
+
+.options > div { padding: 3px; border-radius: 18px; background: var(--soft); }
+.options button { height: 31px; width: auto; border-radius: 16px; padding: 0 12px; font-weight: 500; }
+.options button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px #0001; }
+.options span { color: var(--muted); flex: 1 1 195px; line-height: 1.35; }
