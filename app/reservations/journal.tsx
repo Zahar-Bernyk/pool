@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState,useRef,Fragment,type FormEvent} from 'react';
+import {dayTitles,makeAgenda,readToday,type TodayPage} from '@/lib/reservations/agenda';
 import {Dialog} from './journal-dialog';
 import {EventEditor} from './event-editor';
 import {hotelNames,todayKyiv,addDays} from '@/lib/ops/types';
@@ -129,23 +130,52 @@ const dateRange=(row:RecordRow)=>{
   if(a.slice(0,4)!==b.slice(0,4))return fmtDay(a)+' → '+fmtDay(b);
   return (a.slice(0,7)===b.slice(0,7)?Number(a.slice(-2)):shortDay(a))+' → '+shortDay(b);
 };
-function RecordSummary({row,onClick,today}:{row:RecordRow;onClick:()=>void;today?:string}) {
-  const hotel=row.hotel?hotelNames[row.hotel]:null;
+function RecordSummary({row,onClick,today,grouped=false}:{row:RecordRow;onClick:()=>void;today?:string;grouped?:boolean}) {
+  const hotel=row.hotel==='manor'&&grouped?'Маєток':row.hotel?hotelNames[row.hotel]:null;
   const isStay=row.source==='internal'||row.source==='online';
-  const status=isStay&&today&&row.status==='active' ?
-    (row.end_date===today?'Виїзд сьогодні':row.start_date===today?'Заїзд сьогодні':row.start_date<today?'Проживає':'Заплановано') : statusLabel[row.status]||row.status;
-  const sub=[row.client_name?row.title:'',hotel,row.source==='online'?'Онлайн':null,
-    !hotel&&row.source==='order'?'Замовлення':null,row.code].filter(Boolean).join(' · ');
+  const room=isStay?row.title.match(/^(?:Номер\s*№?|№)\s*(\d{1,3})$/iu)?.[1]:undefined;
   const glyph=isStay?'hotel':row.source==='order'?'order':row.source==='pool'?'pool':'event';
-  return <button className={css.record} onClick={onClick}>
-    <span className={css.symbol}><Icon name={glyph}/></span>
-    <span className={css.identity}><strong>{row.client_name||row.title}</strong>
-      <small>{sub||sourceLabel[row.source]}</small></span>
-    <span className={css.when}><span>{today?dateRange(row):fmtDay(row.start_date)}</span>
-      <small>{!today&&row.status==='active'&&row.end_date?('до '+fmtDay(row.end_date)):status}{row.total_minor!=null?' · '+money(row.total_minor):''}</small></span>
-    <span className={css.arrow}><Icon name='arrow'/></span>
+  const status=statusLabel[row.status]||row.status;
+  const label=row.client_name||row.title;
+  const detail=[row.client_name&&!room?row.title:null,hotel,row.source==='online'?'Онлайн':null,
+    row.source==='order'?'Замовлення':null,row.source==='pool'?'Басейн':null].filter(Boolean).join(' · ');
+  const dates=grouped?(isStay&&row.end_date===today?'з '+shortDay(row.start_date):
+    isStay&&row.end_date?'до '+shortDay(row.end_date):row.end_date&&row.end_date!==row.start_date?dateRange(row):''):
+    today?dateRange(row):fmtDay(row.start_date);
+  const extra=[grouped&&row.status==='active'?'':status,row.total_minor!=null?money(row.total_minor):''].filter(Boolean).join(' · ');
+  return <button className={css.entry} onClick={onClick}>
+    <span className={css.unit}>{room?<span aria-label={'Номер '+room}>{room}</span>:<Icon name={glyph}/>}</span>
+    <span className={css.description}>
+      <strong>{label}</strong>
+      <span>{[detail,dates,!grouped&&row.code,extra].filter(Boolean).join(' · ')}</span>
+    </span>
+    <span className={css.arrow}><Icon name="arrow"/></span>
   </button>;
 }
+
+function TodayList({rows,today,expand,open}:{rows:RecordRow[];today:string;expand:boolean;open:(target:Target)=>void}) {
+  const groups=makeAgenda(rows,today);
+  const [overrides,setOverrides]=useState<Record<string,boolean>>({});
+  const [long,setLong]=useState<Record<string,boolean>>({});
+  return <div className={css.agenda}>{groups.map(({key,items})=>{
+    const expanded=overrides[key]??(expand||groups.length===1||!['stay','pool'].includes(key));
+    const visible=long[key]||expand?items:items.slice(0,5);
+    return <section key={key} className={css.block}>
+      <h3><button className={css.groupToggle} aria-expanded={expanded} aria-controls={'group-'+key}
+        onClick={()=>setOverrides(v=>({...v,[key]:!expanded}))}>
+        {dayTitles[key]}<span>{items.length}</span><Icon name="arrow"/>
+      </button></h3>
+      <div id={'group-'+key} hidden={!expanded}>
+        {expanded&&visible.map(row=><RecordSummary key={row.source+row.id} row={row} grouped today={today}
+          onClick={()=>open({source:row.source,id:row.id})}/>)}
+        {expanded&&items.length>5&&!expand&&<button className={css.reveal} onClick={()=>setLong(v=>({...v,[key]:!v[key]}))}>
+          {long[key]?'Показати менше':'Показати ще '+(items.length-5)}
+        </button>}
+      </div>
+    </section>;
+  })}</div>;
+}
+
 function RecordDetail({target,onClose,onEdit,refresh,aiDraft}:{target:Target;onClose:()=>void;onEdit:(e:EditMode)=>void;refresh:number;aiDraft:string}) {
   const [value,setValue]=useState<Detail|null>(null),[error,setError]=useState('');
   useEffect(()=>{const c=new AbortController();setError('');request<Detail>('/api/reservations?source='+target.source+'&id='+target.id,undefined,c.signal)
@@ -208,7 +238,7 @@ const categories=[
   ['wedding','Весілля'],['event','Усі події'],['pool','Басейн']
 ] as const;
 const halls=[['hall1','Зала 1'],['hall2','Зала 2'],['hall3','Зала 3'],['palace','Палац'],['other','Інші та без зали']] as const;
-const periods={active:'Актуальні',current:'Сьогодні',upcoming:'Майбутні',archive:'Архів'};
+const periods={active:'Сьогодні й надалі',current:'Сьогодні',upcoming:'Майбутні',archive:'Архів'};
 type Period=keyof typeof periods;
 type ScheduleFilters={category:string;venue:string;hotel:string;origin:string;month:string};
 const defaults:ScheduleFilters={category:'',venue:'',hotel:'',origin:'',month:''};
@@ -219,7 +249,7 @@ function FilterForm({value,period,onClose,apply}:{value:ScheduleFilters;period:P
   const [time,choose]=useState(period);
   return <Dialog title="Фільтри" onClose={onClose}>
     <form className={css.form} onSubmit={e=>{e.preventDefault();apply(f,time);}}>
-      <label>Період<select value={time} onChange={e=>choose(e.target.value as Period)}>
+      <label>Період<select value={time} onChange={e=>{choose(e.target.value as Period);if(e.target.value==='current')set({...f,month:''});}}>
         <option value="active">Сьогодні й надалі</option><option value="current">Тільки сьогодні</option>
         <option value="upcoming">Тільки майбутні</option><option value="archive">Архів</option>
       </select></label>
@@ -237,8 +267,8 @@ function FilterForm({value,period,onClose,apply}:{value:ScheduleFilters;period:P
       {(isEvent(f.category)||!f.category)&&<label>Місце події<select value={f.venue} onChange={e=>set({...f,category:f.category||'event',venue:e.target.value})}>
         <option value="">Усі місця</option>{halls.map(([v,label])=><option key={v} value={v}>{label}</option>)}
       </select></label>}
-      <label>Місяць<input type="month" value={f.month} min="2020-01" max="2099-12" placeholder="РРРР-ММ" pattern="20[0-9]{2}-(0[1-9]|1[0-2])" onChange={e=>set({...f,month:e.target.value})}/></label>
-      <div className={css.actions}><button type="button" className={css.ghost} onClick={()=>apply(defaults,period==='archive'?'archive':'active')}>Скинути</button>
+      <label>Місяць<input type="month" value={f.month} min="2020-01" max="2099-12" placeholder="РРРР-ММ" pattern="20[0-9]{2}-(0[1-9]|1[0-2])" onChange={e=>{set({...f,month:e.target.value});if(time==='current'&&e.target.value)choose('active');}}/></label>
+      <div className={css.actions}><button type="button" className={css.ghost} onClick={()=>apply(defaults,period)}>Скинути</button>
         <button className={css.primary}>Застосувати</button></div>
     </form>
   </Dialog>;
@@ -259,16 +289,17 @@ export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:b
   const [section,setSection]=useState<Section>('bookings'),[search,setSearch]=useState(''),[q,setQ]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
   const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[pending,setPending]=useState(true),[error,setError]=useState(''),[revision,refresh]=useState(0);
   const [target,setTarget]=useState<Target|null>(null),[client,setClient]=useState<ClientRow|null>(null),[editor,setEditor]=useState<EditMode|null>(null),[assistant,setAssistant]=useState(false),[draft,setDraft]=useState('');
-  const [period,setPeriod]=useState<Period>('active'),[filters,setFilters]=useState(defaults);
+  const [period,setPeriod]=useState<Period>('current'),[filters,setFilters]=useState(defaults);
   const [pane,setPane]=useState<Pane>(null),[today,setToday]=useState(todayKyiv);
-  const list=useRef<HTMLElement>(null),rail=useRef<HTMLDivElement>(null);
+  const list=useRef<HTMLElement>(null);
   const schedule=section==='bookings',archive=period==='archive';
   const isActivity=section==='payments'||section==='comments';
   const {category,hotel,month,venue,origin}=schedule?filters:defaults;
-  const narrowed=!!(venue||month||hotel||origin||period==='upcoming'||period==='current');
+  const daily=schedule&&period==='current';
+  const narrowed=!!(venue||month||hotel||origin||category);
   const venueName=halls.find(h=>h[0]===venue)?.[1];
   const bookingURL='/reservations?view=calendar'+(embedded?'&app=1':'')+(hotel?'&hotel='+hotel:'');
-  const pageTitle=schedule?(archive?'Архів':period==='current'?'Сьогодні':period==='upcoming'?'Майбутні':'Сьогодні й надалі'):sectionLabel[section];
+  const pageTitle=schedule?(daily?shortDay(today):periods[period]):sectionLabel[section];
   const apply=(f:ScheduleFilters,p:Period)=>{
     setFilters(f);setPeriod(p);setSection('bookings');setPage(0);setPane(null);
     if(!schedule){setSearch('');setQ('');setFilter('');}
@@ -281,18 +312,14 @@ export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:b
     return()=>clearTimeout(id);
   },[search,q]);
   useEffect(()=>{
-    const el=rail.current?.querySelector('button[aria-pressed=true]');
-    if(el instanceof HTMLElement&&rail.current){
-      const parent=rail.current;
-      if(el.offsetLeft<parent.scrollLeft||el.offsetLeft+el.offsetWidth>parent.clientWidth+parent.scrollLeft)
-        parent.scrollLeft=Math.max(0,el.offsetLeft-10);
-    }
-  },[category,schedule]);
-  useEffect(()=>{
     const c=new AbortController();setPending(true);setError('');
     const p=new URLSearchParams({section,q,filter:schedule?origin||category:filter,page:String(page)});
     if(schedule){p.set('period',period);p.set('month',month);p.set('hotel',hotel);p.set('venue',venue);}
-    request<{rows:Row[];total:number;today?:string}>('/api/reservations?'+p,undefined,c.signal)
+    const result=daily?readToday(index=>{
+      p.set('page',String(index));
+      return request<TodayPage>('/api/reservations?'+p,undefined,c.signal);
+    }):request<{rows:Row[];total:number;today?:string}>('/api/reservations?'+p,undefined,c.signal);
+    result
       .then(r=>{
         if(c.signal.aborted)return;
         if(page>0&&page*journalPageSize>=r.total){setPage(Math.max(0,Math.ceil(r.total/journalPageSize)-1));return;}
@@ -300,7 +327,7 @@ export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:b
       }).catch(e=>{if(!c.signal.aborted){setError(errorText(e));setRows([]);setTotal(0);}})
       .finally(()=>{if(!c.signal.aborted)setPending(false);});
     return()=>c.abort();
-  },[section,q,filter,month,hotel,venue,origin,category,page,period,revision,schedule]);
+  },[section,q,filter,month,hotel,venue,origin,category,page,period,revision,schedule,daily]);
   useEffect(()=>{
     const wake=()=>{if(!document.hidden)refresh(n=>n+1);};
     const id=setInterval(()=>{if(todayKyiv()!==today)wake();},30000);
@@ -315,51 +342,52 @@ export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:b
   return <main className={css.shell} data-embedded={embedded}>
     {!embedded&&<header className={css.top}><div><p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>Електронний журнал</h1></div>
       <div className={css.actions}><span className={css.dim}>{name}</span><a href={bookingURL} className={css.ghost}>Шахматка</a><button className={css.ghost} onClick={()=>signOut().catch(e=>setError(errorText(e)))}>Вийти</button></div></header>}
-    <div className={css.tools}>
-      <nav className={css.tabs} aria-label="Розділи журналу">
-        <button aria-pressed={schedule&&!archive} onClick={()=>apply(filters,'active')}>Актуальні</button>
-        <button aria-pressed={schedule&&archive} onClick={()=>apply(filters,'archive')}>Архів</button>
-        <button aria-pressed={!schedule} aria-haspopup="dialog" onClick={()=>setPane('more')}>{schedule?'Ще':sectionLabel[section]}<span>⌄</span></button>
-      </nav>
-      <button className={css.add} aria-label="Додати запис" onClick={()=>section==='clients'?edit({type:'client'}):setPane('new')}><Icon name="plus"/><span>Додати</span></button>
-    </div>
     <div className={css.searchBar}>
       <form role="search" onSubmit={e=>{e.preventDefault();setQ(search.trim());setPage(0);e.currentTarget.querySelector('input')?.blur();}}>
-        <Icon name="search"/><input type="search" aria-label="Пошук у журналі" placeholder={archive&&schedule?'Пошук в архіві':'Ім’я, телефон або код'} value={search}
+        <Icon name="search"/><input type="search" aria-label="Пошук за ім’ям, телефоном або кодом" placeholder={archive&&schedule?'Пошук в архіві':'Ім’я, тел. чи код'} value={search}
           onChange={e=>setSearch(e.target.value)}/>
+        {schedule&&<button type="button" className={css.tune} aria-label="Фільтри" aria-pressed={narrowed}
+          onClick={()=>setPane('filters')}><Icon name="tune"/></button>}
       </form>
-      {schedule?<button className={css.tune} aria-label="Фільтри" aria-pressed={narrowed} onClick={()=>setPane('filters')}><Icon name="tune"/></button>:
-        <select aria-label="Джерело" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>
-          {section==='clients'?<><option value="">Усі клієнти</option><option value="profiles">Картки</option></>:<><option value="">Усі джерела</option>{sources.map(k=><option key={k} value={k}>{sourceLabel[k]}</option>)}</>}
-        </select>}
+      <button className={css.add} aria-label="Додати запис" onClick={()=>section==='clients'?edit({type:'client'}):setPane('new')}><Icon name="plus"/><span>Додати</span></button>
     </div>
-    {schedule&&<div ref={rail} className={css.rail} role="group" aria-label="Категорії">
-      {categories.map(([k,label])=><button key={k} aria-pressed={category===k} onClick={()=>apply({...defaults,category:k,month,venue:isEvent(k)?venue:''},period)}>{label}</button>)}
-    </div>}
-    {schedule&&narrowed&&<div className={css.activeFilters}>
-      {([['venue',venueName],['month',month?monthName(month):''],['hotel',hotel?hotelNames[hotel as 'manor'|'opal']:''],['origin',origin?sourceLabel[origin as Source]:'']] as const)
-        .map(([k,label])=>label&&<button key={k} aria-label={'Прибрати фільтр '+label} onClick={()=>apply({...filters,[k]:''},period)}>{label}<Icon name="x"/></button>)}
-      {(period==='current'||period==='upcoming')&&<button onClick={()=>apply(filters,'active')}>{periods[period]}<Icon name="x"/></button>}
+    <div className={css.tools}>
+      <nav className={css.tabs} aria-label="Розділи журналу">
+        {(['current','upcoming','archive'] as const).map(time=><button key={time} aria-pressed={schedule&&period===time}
+          onClick={()=>apply({...filters,month:time==='current'?'':month},time)}>{periods[time]}</button>)}
+      </nav>
+      <button className={css.more} aria-label="Клієнти, завдатки та коментарі" aria-haspopup="dialog"
+        aria-expanded={pane==='more'} onClick={()=>setPane('more')}><Icon name="more"/></button>
+    </div>
+    {schedule&&(narrowed||period==='active')&&<div className={css.activeFilters}>
+      {([['category',categories.find(c=>c[0]===category&&category)?.[1]],['venue',venueName],['month',month?monthName(month):''],['hotel',hotel?hotelNames[hotel as 'manor'|'opal']:''],['origin',origin?sourceLabel[origin as Source]:'']] as const)
+        .map(([k,label])=>label&&<button key={k} aria-label={'Прибрати фільтр '+label} onClick={()=>apply(k==='category'?{...defaults,month}:{...filters,[k]:''},period)}>{label}<Icon name="x"/></button>)}
+      {period==='active'&&<button onClick={()=>apply(filters,'current')}>{periods.active}<Icon name="x"/></button>}
     </div>}
     <section ref={list} className={css.panel} aria-busy={pending}>
       <div className={css.panelHead}>
         <div><h2>{pageTitle}</h2><small aria-live="polite">{pending?'Оновлюємо…':error?'':countText(total)}</small></div>
-        {schedule&&isEvent(category)&&<select className={css.inlineChoice} aria-label="Місце події" value={venue} onChange={e=>apply({...filters,venue:e.target.value},period)}>
-          <option value="">Усі місця</option>{halls.map(([key,label])=><option value={key} key={key}>{label}</option>)}
+        {schedule?<label className={css.kindSelect}>
+          <span>{category?categories.find(c=>c[0]===category)?.[1]:'Усі типи'}</span><Icon name="arrow"/>
+          <select aria-label="Категорія" value={category}
+            onChange={e=>apply({...defaults,category:e.target.value,month,venue:isEvent(e.target.value)?venue:''},period)}>
+            {categories.map(([key,label])=><option key={key} value={key}>{key?label:'Усі типи'}</option>)}
+          </select>
+        </label>:<select className={css.inlineChoice} aria-label="Джерело" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>
+          {section==='clients'?<><option value="">Усі клієнти</option><option value="profiles">Картки</option></>:<><option value="">Усі джерела</option>{sources.map(k=><option key={k} value={k}>{sourceLabel[k]}</option>)}</>}
         </select>}
-        {schedule&&category==='hotel'&&<select className={css.inlineChoice} aria-label="Готель" value={hotel} onChange={e=>apply({...filters,hotel:e.target.value},period)}>
-          <option value="">Обидва готелі</option><option value="manor">Маєток</option><option value="opal">Опал</option>
-        </select>}
-        {schedule&&category==='order'&&!archive&&<button className={css.ghost} onClick={()=>edit({type:'order'})}>Нове замовлення</button>}
       </div>
       {draft&&<div className={css.note}>Чернетка готова. Відкрийте запис та натисніть «Коментар». <button className={css.ghost} onClick={()=>setDraft('')}>Скинути</button></div>}
       {error&&<p className={css.error} role="alert">{error} <button className={css.ghost} onClick={()=>refresh(x=>x+1)}>Оновити</button></p>}
       {!error&&!pending&&!rows.length&&<div className={css.empty}>
-        <p>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':q||narrowed||category?'За цими умовами записів немає.':schedule?(archive?'Архів порожній.':'Поточних і майбутніх записів немає.'):'Записів не знайдено.'}</p>
-        {(q||filter||category||narrowed)&&<button className={css.ghost} onClick={()=>{setQ('');setSearch('');setFilter('');setPage(0);if(schedule)apply(defaults,archive?'archive':'active');}}>Скинути фільтри</button>}
-        {schedule&&!archive&&<button className={css.ghost} onClick={()=>apply(filters,'archive')}>{q?'Шукати в архіві':'Відкрити архів'}</button>}
+        <p>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':q||narrowed||category?'За цими умовами записів немає.':schedule?(archive?'Архів порожній.':daily?'На сьогодні записів немає.':'Майбутніх записів немає.'):'Записів не знайдено.'}</p>
+        {(q||filter||category||narrowed)&&<button className={css.ghost} onClick={()=>{setQ('');setSearch('');setFilter('');setPage(0);if(schedule)apply(defaults,period);}}>Скинути фільтри</button>}
+        {daily&&<button className={css.ghost} onClick={()=>apply(filters,'upcoming')}>{q?'Шукати в майбутніх':'Майбутні записи'}</button>}
+        {schedule&&!archive&&q&&<button className={css.ghost} onClick={()=>apply(filters,'archive')}>Шукати в архіві</button>}
       </div>}
-      {!pending&&rows.map((row,i)=>{
+      {!pending&&daily&&!error&&<TodayList key={JSON.stringify([today,filters,q])} rows={rows.filter((r):r is RecordRow=>'start_date' in r)}
+        today={today} expand={!!q||narrowed} open={open}/>}
+      {!pending&&!daily&&rows.map((row,i)=>{
         if('name' in row)return <button className={css.row} key={row.id} onClick={()=>row.source==='client'?setClient(row):open({source:row.source,id:row.source_id})}>
           <span><strong>{row.name}</strong><small>{[row.phone,row.email].filter(Boolean).join(' · ')||'Контакти не вказано'}</small></span>
           <span>{row.source==='client'?'Картка клієнта':sourceLabel[row.source]}{row.last_date&&<small>{fmtDay(row.last_date)}</small>}</span></button>;
@@ -374,7 +402,7 @@ export function Journal({name,aiEnabled,embedded=false}:{name:string;aiEnabled:b
           <RecordSummary row={row} today={archive?undefined:today} onClick={()=>open({source:row.source,id:row.id})}/>
         </Fragment>;
       })}
-      {!pending&&total>journalPageSize&&<footer className={css.actions}><button className={css.ghost} onClick={()=>advance(-1)} disabled={page===0}>Назад</button>
+      {!pending&&!daily&&total>journalPageSize&&<footer className={css.actions}><button className={css.ghost} onClick={()=>advance(-1)} disabled={page===0}>Назад</button>
         <span>{page+1} з {Math.ceil(total/journalPageSize)}</span><button className={css.ghost} onClick={()=>advance(1)} disabled={(page+1)*journalPageSize>=total}>Далі</button></footer>}
     </section>
     {pane==='more'&&<Dialog title="Розділи журналу" onClose={()=>setPane(null)}>
