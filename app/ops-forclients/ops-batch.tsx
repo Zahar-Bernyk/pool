@@ -3,6 +3,7 @@
 import { useEffect,useRef,useState } from 'react';
 import type { PlanLine } from '@/lib/ops/batch';
 import { actionLabel,addDays,hotelNames,normalizeChange,roomLabel,sharingLabel,type Calendar,type Change,type Entry,type Hotel,type Sharing } from '@/lib/ops/types';
+import { boardRequest, BoardError, type BoardIdentity } from './ops-requests';
 import css from './ops.module.css';
 
 export type BulkDraft={lines:PlanLine[];issues:string[]};
@@ -26,7 +27,7 @@ export async function bookingPhoto(file:File) {
   }finally {URL.revokeObjectURL(url);}
 }
 
-export default function OpsBatch({draft,hotel,day,data,api,onClose,onSaved}:{draft:BulkDraft;hotel:Hotel;day:string;data:Calendar;api:string;onClose:()=>void;onSaved:(count:number)=>void}) {
+export default function OpsBatch({draft,hotel,day,data,api,onClose,onSaved,actor,onExpired}:{actor?:BoardIdentity;onExpired?:()=>void;draft:BulkDraft;hotel:Hotel;day:string;data:Calendar;api:string;onClose:()=>void;onSaved:(count:number)=>void}) {
   const [lines,setLines]=useState(draft.lines),[picked,setPicked]=useState('');
   const [accepted,setAccepted]=useState(false),[phase,setPhase]=useState<'check'|'checked'|'save'|'idle'>('idle');
   const [message,setMessage]=useState(''),[error,setError]=useState(false),[badRow,setBadRow]=useState(0);
@@ -48,12 +49,18 @@ export default function OpsBatch({draft,hotel,day,data,api,onClose,onSaved}:{dra
     if(invalid>=0){setBadRow(invalid+1);setError(true);setMessage(`Рядок ${invalid+1}. Заповніть номер, дати та гостей.`);return;}
     setPhase(preview?'check':'save');setMessage('');setError(false);setBadRow(0);
     try{
-      const response=await fetch(`${api}/batch`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,requestId,preview,changes})});
-      const json=await response.json();
-      if(!response.ok){setBadRow(typeof json.row==='number'?json.row:0);throw new Error((json.row?`Рядок ${json.row}. `:'')+(json.error||'Не вдалося перевірити план.'));}
+      const json=await boardRequest<{changed:number}>(`${api}/batch`,{actor,saving:!preview,timeout:25000,body:{hotel,requestId,preview,changes}});
       if(preview){setPhase('checked');setMessage('Конфліктів немає. Нічого ще не збережено.');}
       else onSaved(json.changed);
-    }catch(e){setPhase('idle');setError(true);setMessage(e instanceof Error?e.message:'Не вдалося виконати запит.');}
+    }catch(e){
+      setPhase('idle');
+      if(e instanceof BoardError&&e.expired&&onExpired){
+        onExpired();setMessage('Перевірте план ще раз після входу.');return;
+      }
+      const row=e instanceof BoardError&&typeof e.row==='number'?e.row:0;
+      setError(true);setBadRow(row);
+      setMessage((row?`Рядок ${row}. `:'')+(e instanceof Error?e.message:'Не вдалося виконати запит.'));
+    }
   }
 
   return <dialog ref={ref} className={`${css.dialog} ${css.bulkDialog}`} aria-labelledby="bulk-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>

@@ -5,18 +5,28 @@ import { isOpsRole, moveMonth, type Calendar, type Entry, type Hotel, type OpsRo
 import { getOpsSession, opsHostAllowed } from './pin';
 import { journalActor,journalStaff } from '@/lib/reservations/auth';
 
-export async function getOpsUser():Promise<{id:string;displayName:string;role:OpsRole}|null> {
+// null requires a new sign-in, undefined means the session check was unavailable.
+export async function getOpsUser():Promise<{id:string;displayName:string;role:OpsRole}|null|undefined> {
   if(!opsHostAllowed()) return null;
   const session=getOpsSession();
   if(!session) return null;
-  const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name,access_role')
-    .eq('id',session).is('revoked_at',null).maybeSingle();
-  return !error&&data&&isOpsRole(data.access_role)?{id:data.actor,displayName:data.display_name,role:data.access_role}:null;
+  try {
+    const {data,error}=await createAdminClient().from('ops_access_log').select('actor,display_name,access_role')
+      .eq('id',session).is('revoked_at',null).abortSignal(AbortSignal.timeout(6000)).maybeSingle();
+    if(error) return undefined;
+    return data&&isOpsRole(data.access_role)?{id:data.actor,displayName:data.display_name,role:data.access_role}:null;
+  } catch {return undefined;}
 }
 export async function getCalendarUser(req:Request) {
-  if(!new URL(req.url).pathname.startsWith('/api/reservations/calendar'))return getOpsUser();
-  const staff=await journalStaff(req);
-  return staff?{id:journalActor(staff.email),displayName:staff.fullName||staff.email,role:staff.role==='superadmin'?'editor' as const:'viewer' as const,restricted:staff.role!=='superadmin'}:null;
+  let user;
+  if(new URL(req.url).pathname.startsWith('/api/reservations/calendar')) {
+    const staff=await journalStaff(req);
+    user=staff?{id:journalActor(staff.email),displayName:staff.fullName||staff.email,role:staff.role==='superadmin'?'editor' as const:'viewer' as const,restricted:staff.role!=='superadmin'}:null;
+  } else user=await getOpsUser();
+  // Reject stale tabs after a sign-in elsewhere. Headers never grant access.
+  const name=req.headers.get('x-ops-editor'),role=req.headers.get('x-ops-role');
+  if(user && ((name!==null && name!==encodeURIComponent(user.displayName)) || (role!==null && role!==user.role)))return null;
+  return user;
 }
 export function opsJson(data: unknown,status=200) {
   return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});

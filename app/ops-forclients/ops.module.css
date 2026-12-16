@@ -444,3 +444,32 @@
   background: currentColor;
   border-radius: 50%;
 }
+
+/* A fresh sign-in preserves the draft in memory underneath an opaque modal. */
+.shell[data-locked] > :not(.resumeDialog) { visibility: hidden; }
+.shell .resumeDialog::backdrop { background: var(--paper, #fff); }
+.shell .resumeDialog { margin: auto; }
+.resumeDialog a { color: inherit; text-decoration: underline; }
+.dialog { overflow: auto; overscroll-behavior: contain; }
+.editFields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.editFields:disabled { opacity: .68; }
+.before { display: grid; gap: 3px; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 10px; background: var(--soft); }
+.before span { font-size: 13px; color: var(--muted); }
+.lookup { padding: 0 15px 10px; }
+.lookup label { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.lookup label:focus-within { border-color: var(--muted); }
+.lookup input { width: 100%; min-width: 0; height: 34px; padding: 0; border: 0; background: transparent; font: inherit; color: var(--ink); }
+.shell .lookup input:focus-visible { outline: none; }
+.lookup input::placeholder { color: var(--muted); opacity: 1; }
+.matches { overflow: auto; max-height: min(40dvh, 330px); overscroll-behavior: contain; }
+.matches button { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; text-align: left; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); }
+.matches button, .matches p { padding: 10px; }
+.matches button:hover { background: var(--soft); }
+.matches button span:first-child { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.matches button span:last-child, .matches small { color: var(--muted); font-size: 13px; }
+.matches button span:last-child { white-space: nowrap; }
+@media (max-width: 900px) {
+  .lookup { padding: 0 12px 10px; }
+  .lookup input { height: 42px; font-size: 16px; }
+  .matches button span:last-child { font-size: 12px; }
+}

@@ -26,16 +26,16 @@ export async function POST(req:Request) {
   const keys=opsAttemptKeys(req);
   const unavailable=()=>opsJson({error:'Тимчасово не вдалося перевірити PIN. Спробуйте пізніше.'},503);
   if(!keys) return unavailable();
-  const session=randomUUID();
+  const session=randomUUID(),role=matchOpsPin(body.pin);
   const {data,error}=await createAdminClient().rpc('ops_role_pin_attempt',{
-    p_client:keys.client,p_budget:keys.global,p_role:matchOpsPin(body.pin),
+    p_client:keys.client,p_budget:keys.global,p_role:role,
     p_session:session,p_actor:opsActorId(name),p_name:name,
   });
   if(error) return unavailable();
   if(data==='limited') return opsJson({error:'Забагато невдалих спроб. Спробуйте пізніше.'},429);
   if(data==='denied') return opsJson({error:'Невірний PIN.'},403);
-  if(data!=='allowed') return unavailable();
-  const r=opsJson({ok:true});
+  if(data!=='allowed'||!role) return unavailable();
+  const r=opsJson({ok:true,displayName:name,role});
   r.cookies.set(pinCookie,issueOpsPin(session),{...pinCookieOptions,maxAge:pinLifetime});
   return r;
 }

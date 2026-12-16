@@ -1,3 +1,4 @@
+import { containsName, sameWord } from './matching';
 import { addDays, hotelNames, isoDate, roomLabel, roomLayout, uuidPattern, type Calendar, type Entry, type Hotel, type Room } from './types';
 import { assistantRange, availabilityReply, formatOpsDate, movementsReply, vacantRooms, type OpsDateRange } from './availability';
 
@@ -48,7 +49,7 @@ function guestMatches(entries: Entry[], text: string, filter: unknown, includeWe
   const candidate = name && !/^(?:в|у|всі|усі|є|готел\p{L}*|з|із|від|на|до|по|за|протягом|для|та|номер\p{L}*|кімнат\p{L}*|будиноч\p{L}*|сьогодні|завтра|післязавтра|вчора|цього|цьому|цьогоріч|заїзд\p{L}*|виїзд\p{L}*|гостей|зараз|тепер|де|які|хто|коли|брон\p{L}*|підгорецьк\p{L}*|опал\p{L}*)$/u.test(name)
     ? name : '';
   const selected = typeof filter === 'string' ? tokens(filter) : tokens(candidate);
-  if (filter != null && (!selected.length || !selected.every(word => request.includes(word)))) return [];
+  if (filter != null && (!selected.length || !selected.every(word => request.some(token => sameWord(word,token)||sameWord(token,word))))) return [];
   if (!selected.length) {
     if (/(?:^|\s)(?:прізвище(?:м)?|ім'я|іменем|для гостя|для гості|на ім'я)\s+\p{L}/u.test(text)) return [];
     return entries;
@@ -57,7 +58,7 @@ function guestMatches(entries: Entry[], text: string, filter: unknown, includeWe
   // every external guest, ID and version before a widget can leave the server.
   return entries.filter(e => (e.origin !== 'web' || includeWebNames) && e.guests.some(guest => {
     const words = tokens(guest);
-    return selected.every(word => words.includes(word));
+    return containsName(words,selected);
   }));
 }
 
