@@ -12,7 +12,7 @@ export default async function AdminPage({searchParams}:{searchParams:{view?:stri
   if(!email)redirect('/admin/login');
   const staff=await getStaff().catch(()=>null);
   const profile=staff?.email.toLowerCase()===email.toLowerCase()?staff:null;
-  return <WebDesk site="admin" email={email} name={profile?.fullName||email} role={profile?.role||null}
+  return <WebDesk site="admin" email={email} name={profile?.fullName||profile?.email||email} role={profile?.role||null}
     initialView={searchParams.view} initialHotel={isHotel(searchParams.hotel)?searchParams.hotel:undefined}
     initialDay={isoDate(searchParams.day)?searchParams.day:undefined} aiEnabled={Boolean(process.env.OPENAI_API_KEY)}/>;
 }

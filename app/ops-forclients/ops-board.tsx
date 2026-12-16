@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { actionLabel, addDays, bookingBoardTitle, hotelNames, monthValid, moveMonth, normalizeChange, roomLabel, roomLayout, sharingLabel, todayKyiv, withoutLongDashes, type Calendar, type Change, type Entry, type Hotel, type Sharing } from '@/lib/ops/types';
 import { isCalendarDay, MobileDayPicker, MobileRoomList } from './ops-mobile-calendar';
 import OpsBatch, { bookingPhoto, type BulkDraft } from './ops-batch';
-import { isBatchPrompt } from '@/lib/ops/batch';
+import { isBatchPrompt, type PlanLine } from '@/lib/ops/batch';
+import { boardRequest, BoardError, nextHistory, readMonths, sameSession, type BoardIdentity } from './ops-requests';
 import css from './ops.module.css';
 
 function SparkIcon() {
@@ -18,12 +19,9 @@ export function OpsLogin({configured}:{configured:boolean}) {
   async function signIn(e:FormEvent) {
     e.preventDefault();if(busy||!configured)return;setBusy(true);setError('');
     try {
-      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'unlock',firstName,lastName,pin})});
-      if(!res.ok){
-        setError((await res.json()).error||'Не вдалося увійти.');setPin('');return;
-      }
+      await boardRequest('/api/ops/access',{body:{action:'unlock',firstName,lastName,pin}});
       window.location.reload();
-    } catch {setError('Не вдалося з’єднатися. Спробуйте ще раз.');}
+    } catch(e) {setPin('');setError(e instanceof Error?e.message:'Не вдалося увійти.');}
     finally{setBusy(false);}
   }
   return <main className={`${css.shell} ${css.login}`}>
@@ -50,7 +48,8 @@ const calendarLabel=(month:string)=>new Intl.DateTimeFormat('uk-UA',{month:'long
 const dowFmt=new Intl.DateTimeFormat('uk-UA',{weekday:'short',timeZone:'UTC'});
 const arrivalsNoun=new Intl.PluralRules('uk');
 type Selection={room:number;date:string};
-type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'};
+type Draft={change:Change; id:string; hotel:Hotel; source:'manual'|'ai'; before?:PlanLine['before']};
+type Reply=Partial<BulkDraft>&{message:string;scope?:string;usedHistory?:boolean;proposal?:Change;review?:Pick<PlanLine,'before'>};
 type Message={text:string;side:'you'|'ai'};
 
 type BoardProps={
@@ -69,23 +68,86 @@ function weekLabel(days:string[]) {
   return withoutLongDashes(weekFormat.formatRange(new Date(days[0]),new Date(days[days.length-1])));
 }
 
-async function readMonths(api:string,hotel:Hotel,months:string,signal:AbortSignal):Promise<Calendar> {
-  // A Sunday-to-Saturday week can span two calendar months. Never render a
-  // partially loaded week as available, or count a single stay twice.
-  const calendars=await Promise.all(months.split(',').map(async m=>{
-    const r=await fetch(`${api}?hotel=${hotel}&month=${m}`,{signal,cache:'no-store'});
-    const j=await r.json();
-    if(!r.ok)throw new Error(j.error||'Не вдалося завантажити шахматку.');
-    return j as Calendar;
-  }));
-  if(calendars.length===1)return calendars[0];
-  const entries=new Map<string,Entry>();
-  for(const calendar of calendars)for(const e of calendar.entries)entries.set(`${e.origin||'internal'}:${e.id}`,e);
-  return {...calendars[0],entries:Array.from(entries.values())};
+// The old dialog (including any group plan) stays mounted and inert beneath
+// this modal. No guest, draft or PIN information is written to browser storage.
+function ResumeBoard({actor,journalMode,embedded,resume}:{
+  actor:BoardIdentity;journalMode:boolean;embedded:boolean;resume:()=>Promise<void>;
+}){
+  const modal=useRef<HTMLDialogElement>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  useEffect(()=>{modal.current?.showModal();},[]);
+  async function signIn(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if(busy)return;
+    setError('');setBusy(true);
+    try {
+      if(!journalMode){
+        const input=event.currentTarget.elements.namedItem('pin') as HTMLInputElement;
+        const pin=input.value;
+        input.value='';
+        const name=actor.displayName;
+        // Each half of a name may itself contain spaces. Both must fit the login limits.
+        const split=name.indexOf(' ',Math.max(1,name.length-61));
+        const session=await boardRequest<BoardIdentity>('/api/ops/access',{body:{
+          action:'unlock',firstName:name.slice(0,split),lastName:name.slice(split+1),pin,
+        }});
+        if(!sameSession(actor,session)){
+          setError(actor.role==='editor'?'Щоб продовжити редагування, введіть PIN редактора.':'Щоб повернутись до перегляду, введіть PIN для перегляду.');
+          return;
+        }
+      }
+      await resume();
+    } catch(e) {
+      setError(e instanceof BoardError&&e.status===401?'Увійдіть з тим самим обліковим записом і правами.':e instanceof Error?e.message:'Не вдалося відновити сеанс.');
+    } finally {setBusy(false);}
+  }
+  return <dialog ref={modal} onCancel={e=>e.preventDefault()} className={`${css.dialog} ${css.resumeDialog}`} aria-labelledby="resume-title">
+    <form className={`${css.dialogBody} ${css.form}`} onSubmit={signIn}>
+      <h2 id="resume-title">Відновити сеанс</h2>
+      <p>Сеанс завершився або змінився. Чернетка залишається в цій вкладці. Зміни потрібно підтвердити повторно.</p>
+      {journalMode?<p className={css.muted}>{embedded?'Відновіть вхід у PMaietok і перевірте доступ.':<>
+        <a href={window.location.pathname} target="_blank" rel="noopener noreferrer">Увійдіть у новій вкладці</a> та поверніться сюди.</>}</p>:
+        <label>PIN · {actor.displayName}<input name="pin" type="password" required inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="off" disabled={busy}/></label>}
+      {error&&<p className={css.error} role="alert">{error}</p>}
+      <button type="submit" className={css.primary} disabled={busy}>{busy?'Перевіряємо…':journalMode?'Перевірити доступ':'Повернутися до календаря'}</button>
+      <button type="button" className={css.ghost} disabled={busy} onClick={()=>window.location.reload()}>Перезавантажити без чернетки</button>
+    </form>
+  </dialog>;
+}
+
+function FindBooking({data,from,to,canEdit,onPick}:{
+  data:Calendar;from:string;to:string;canEdit:boolean;onPick:(entry:Entry)=>void;
+}){
+  const [query,setQuery]=useState('');
+  const key=(s:string)=>s.toLocaleLowerCase('uk').replace(/[’ʼ‘'№]/gu,'').trim();
+  const term=key(query);
+  const roomTitle=(entry:Entry)=>roomLabel(data.rooms.find(r=>r.number===entry.room)||{number:entry.room});
+  const matches=term?data.entries.filter(e=>e.kind==='booking'&&e.check_in<=to&&e.check_out>from&&(
+    key(roomTitle(e)).includes(term)||e.guests.some(guest=>key(guest).includes(term))
+  )):[];
+  return <div className={css.lookup}>
+    <label>
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.8"/><path d="m12.5 12.5 5 5" strokeLinecap="round"/>
+      </svg>
+      <input type="search" aria-label="Пошук бронювань за гостем або номером" placeholder={addDays(from,7)<=to?'Гість або номер за цей місяць':'Гість або номер за цей тиждень'}
+        value={query} onChange={e=>setQuery(e.target.value)} autoComplete="off" maxLength={100}/>
+    </label>
+    {term&&<div className={css.matches}>
+      {!matches.length&&<p role="status">У цьому періоді збігів немає.</p>}
+      {matches.map(e=><button type="button" key={(e.origin||'internal')+e.id} onClick={()=>{setQuery('');onPick(e);}}>
+        <span><strong>{roomTitle(e)} · {e.guests.join(' + ')}</strong><small>{dateLabel(e.check_in)} → {dateLabel(e.check_out)}</small></span>
+        <span>{canEdit&&!e.origin?'Редагувати':'Відкрити'} ›</span>
+      </button>)}
+    </div>}
+  </div>;
 }
 
 export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,workspace=false,initialHotel,initialDay,initialRoom,initialNew,onContextChange,onChat}:BoardProps) {
   const calendarApi=journalMode?'/api/reservations/calendar':'/api/ops';
+  const actor=useMemo<BoardIdentity>(()=>({displayName,role:canEdit?'editor':'viewer'}),[displayName,canEdit]);
+  const [locked,setLocked]=useState(false);
+  const [problem,setProblem]=useState<'stale'|'unknown'|null>(null);
   const showChatTools=canEdit&&!embedded&&!workspace;
   const today=todayKyiv();
   const initialDate=initialDay&&isCalendarDay(initialDay)?initialDay:today;
@@ -98,13 +160,14 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
   const [loaded,setLoaded]=useState<{key:string;calendar:Calendar}|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
   const [selected,setSelected]=useState<Selection|null>(null),[draft,setDraft]=useState<Draft|null>(null),[formError,setFormError]=useState(''),[saving,setSaving]=useState(false);
   const [aiOpen,setAiOpen]=useState(false),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<Message[]>([]),[aiBusy,setAiBusy]=useState(false);
-  const [previousHotelPrompt,setPreviousHotelPrompt]=useState('');
+  const history=useRef<string[]>([]);
   const [bulk,setBulk]=useState<BulkDraft|null>(null),[photo,setPhoto]=useState(''),[photoBusy,setPhotoBusy]=useState(false),[batchMode,setBatchMode]=useState(false);
   const [dismissedTip,setDismissedTip]=useState<string[]>([]);
   const [editingGuests,setEditingGuests]=useState('');
   const [signingOut,setSigningOut]=useState(false),[signOutError,setSignOutError]=useState('');
   const dialog=useRef<HTMLDialogElement>(null), messagesPanel=useRef<HTMLDivElement>(null), monthGrid=useRef<HTMLDivElement>(null), epoch=useRef(0);
 
+  const lock=()=>{epoch.current++;setLocked(true);};
   const loadKey=`${calendarApi}:${hotel}:${months}:${reload}`;
   const data=loaded?.key===loadKey?loaded.calendar:null;
   const deepLink=useRef(workspace&&initialRoom?{room:initialRoom,date:initialDate,hotel}:null);
@@ -114,13 +177,15 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
   useEffect(()=>{
     const c=new AbortController();
     setLoaded(null);setError('');
-    readMonths(calendarApi,hotel,months,c.signal).then(calendar=>{
+    readMonths(calendarApi,hotel,months,actor,c.signal).then(calendar=>{
       if(!c.signal.aborted)setLoaded({key:loadKey,calendar});
     }).catch(e=>{
-      if(!c.signal.aborted)setError(e instanceof Error?e.message:'Не вдалося завантажити шахматку.');
+      if(c.signal.aborted)return;
+      if(e instanceof BoardError&&e.expired){lock();return;}
+      setError(e instanceof Error?e.message:'Не вдалося завантажити шахматку.');
     });
     return()=>c.abort();
-  },[hotel,months,loadKey,calendarApi]);
+  },[hotel,months,loadKey,calendarApi,actor]);
 
   useEffect(()=>{
     const target=deepLink.current;
@@ -148,14 +213,25 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
   const selectedRoom=data?.rooms.find(r=>r.number===selected?.room);
   const days:string[]=weekly?week:[];
   if(!weekly)for(let d=`${month}-01`;d<`${moveMonth(month,1)}-01`;d=addDays(d,1)) days.push(d);
-  const at=(room:number,date:string)=>data?.entries.filter(e=>e.room===room&&e.check_in<=date&&e.check_out>date)||[];
-  const setFrom=(change:Change,source:Draft['source']='manual')=>{
+  const entriesByRoom=useMemo(()=>{
+    const index=new Map<number,Entry[]>();
+    for(const entry of data?.entries||[]){
+      const entries=index.get(entry.room);
+      if(entries)entries.push(entry);else index.set(entry.room,[entry]);
+    }
+    return index;
+  },[data]);
+  const at=(room:number,date:string)=>entriesByRoom.get(room)?.filter(e=>e.check_in<=date&&e.check_out>date)||[];
+  const setFrom=(change:Change,source:Draft['source']='manual',before?:PlanLine['before'])=>{
     if(!canEdit)return;
-    setDraft({change,id:crypto.randomUUID(),hotel,source});setEditingGuests((change.guests||[]).join('\n'));setFormError('');
+    epoch.current++;setProblem(null);
+    const prior=change.id&&data?.entries.find(e=>e.id===change.id&&!e.origin);
+    setDraft({change,id:crypto.randomUUID(),hotel,source,before:prior?
+      {room:prior.room,checkIn:prior.check_in,checkOut:prior.check_out,guests:prior.guests}:before});setEditingGuests((change.guests||[]).join('\n'));setFormError('');
   };
   const start=(action:'book'|'close'|'open',target=roomDate)=>setFrom({action,room:target.room,check_in:target.date,check_out:addDays(target.date,1),guests:[],sharing:'private',note:''});
   const newBooking=()=>{
-    const first=workspace?data?.rooms.find(r=>at(r.number,activeDay).length===0):data?.rooms[0];
+    const first=data?.rooms.find(r=>at(r.number,activeDay).length===0);
     setSelected(null);start('book',{room:first?.number||0,date:activeDay});
   };
   const quickAdd=useRef(Boolean(workspace&&canEdit&&initialNew));
@@ -164,19 +240,24 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     quickAdd.current=false;
     if(initialDate===activeDay&&hotel===initialHotel)newBooking();
   },[data,activeDay,hotel]);
-  const pickRoom=(room:number,date:string)=>{setDraft(null);setActiveDay(date);if(weekly)setMonth(date.slice(0,7));setSelected({room,date});};
+  const pickRoom=(room:number,date:string)=>{if(date!==activeDay)history.current=[];epoch.current++;setDraft(null);setActiveDay(date);if(weekly)setMonth(date.slice(0,7));setSelected({room,date});};
   const edit=(entry:Entry)=>setFrom({action:'edit',id:entry.id,version:entry.version,room:entry.room,check_in:entry.check_in,check_out:entry.check_out,guests:entry.guests,sharing:entry.sharing,note:entry.note});
-  const clear=()=>{setSelected(null);setDraft(null);setFormError('');};
-  const resetChat=()=>{setMessages([]);setPrompt('');setPreviousHotelPrompt('');setPhoto('');setBatchMode(false);};
+  const openBatch=()=>{epoch.current++;setBulk({lines:[],issues:[]});};
+  const clear=()=>{if(draft?.source==='ai')history.current=[];setSelected(null);setDraft(null);setFormError('');setProblem(null);setEditingGuests('');};
+  const resetChat=()=>{setMessages([]);setPrompt('');history.current=[];setPhoto('');setBatchMode(false);};
   const changeDay=(v:string)=>{
     if(!isCalendarDay(v))return;
     const nextMonth=v.slice(0,7);
-    if(nextMonth!==month){epoch.current++;setMonth(nextMonth);setNotice('');resetChat();}
+    if(v!==activeDay){epoch.current++;history.current=[];}
+    if(nextMonth!==month){setMonth(nextMonth);setNotice('');resetChat();}
     setActiveDay(v);clear();
   };
   const changeMonth=(v:string)=>{if(monthValid(v)&&v!==month)changeDay(today.startsWith(v)?today:`${v}-01`);};
   const changeHotel=(v:Hotel)=>{if(v!==hotel){epoch.current++;setHotel(v);setNotice('');resetChat();clear();}};
-  const patch=(v:Partial<Change>)=>setDraft(cur=>cur?{...cur,change:{...cur.change,...v},id:crypto.randomUUID()}:cur);
+  const patch=(v:Partial<Change>)=>{
+    setFormError('');
+    setDraft(cur=>cur?{...cur,change:{...cur.change,...v},id:crypto.randomUUID()}:cur);
+  };
   const tipKey=`${hotel}:${month}`;
   const todayArrivals=data?.entries.filter(e=>e.kind==='booking'&&e.check_in===today).length||0;
   const arrivalLabel={one:'заїзд',few:'заїзди',many:'заїздів',other:'заїзду',zero:'заїздів',two:'заїзди'}[arrivalsNoun.select(todayArrivals)];
@@ -191,40 +272,81 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
   const openTip=()=>{dismissTip();setPrompt(tip.question);setAiOpen(true);};
   const showTip=showChatTools&&data?.aiEnabled&&!aiOpen&&!selected&&!draft&&!dismissedTip.includes(tipKey);
 
+  const draftEntry=draft?.change.id?data?.entries.find(e=>!e.origin&&e.id===draft.change.id):undefined;
+  const stale=problem==='stale'||Boolean(draftEntry&&draftEntry.version!==draft?.change.version);
+  const labelRoom=(room:number)=>roomLabel(data?.rooms.find(r=>r.number===room)||{number:room});
+  const resume=async()=>{
+    const calendar=await readMonths(calendarApi,hotel,months,actor);
+    if(!sameSession(actor,calendar.session))throw new BoardError('Сеанс не підтверджено.',401);
+    const changed=draftEntry&&!calendar.entries.some(e=>!e.origin&&e.id===draftEntry.id&&e.version===draftEntry.version);
+    if(changed)setProblem('stale');
+    setLoaded({key:loadKey,calendar});setError('');setLocked(false);
+    if(draft)setFormError(changed||stale?'':'Сеанс відновлено. Перевірте чернетку і підтвердьте дію.');
+    else setNotice('Сеанс відновлено. Календар оновлено.');
+  };
+  async function reviewLatest(){
+    if(saving||locked||!draft)return;
+    setSaving(true);setFormError('');
+    try{
+      const calendar=await readMonths(calendarApi,hotel,months,actor);
+      const latest=calendar.entries.find(e=>e.id===draft.change.id&&!e.origin&&e.kind==='booking');
+      setLoaded({key:loadKey,calendar});
+      clear();
+      if(stale&&latest){
+        setSelected({room:latest.room,date:latest.check_in<=activeDay&&latest.check_out>activeDay?activeDay:latest.check_in});
+        setNotice('Відкрито поточне бронювання. Перевірте дані перед редагуванням.');
+      }else setNotice(stale?'Запису вже немає в цьому календарі. Перевірте інший місяць або журнал.':'Календар оновлено. Перевірте результат перед наступною дією.');
+    }catch(e){
+      if(e instanceof BoardError&&e.expired)lock();
+      else setFormError(e instanceof Error?e.message:'Не вдалося оновити календар.');
+    }finally{setSaving(false);}
+  }
+
   async function save(e:FormEvent) {
-    e.preventDefault();if(!canEdit||!draft||saving)return;
+    e.preventDefault();if(!canEdit||!draft||saving||locked||stale)return;
     const check=normalizeChange({...draft.change,guests:editingGuests.split(/\n+/).map(s=>s.trim()).filter(Boolean)});
     if(!check){setFormError('Перевірте номер, дати й список гостей. Дата виїзду має бути після заїзду.');return;}
     setSaving(true);setFormError('');
     try {
-      const r=await fetch(calendarApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel:draft.hotel,requestId:draft.id,change:check})});
-      const j=await r.json();if(!r.ok)throw new Error(j.error);
-      clear();setNotice('Зміну збережено.');
-      if(check.check_in){
+      await boardRequest(calendarApi,{actor,saving:true,timeout:25000,body:{hotel:draft.hotel,requestId:draft.id,change:check}});
+      clear();history.current=[];setNotice(check.action==='cancel'?'Бронювання скасовано.':'Зміну збережено.');
+      if(check.check_in&&check.check_out&&(activeDay<check.check_in||activeDay>=check.check_out)){
         setActiveDay(check.check_in);
         if(check.check_in.slice(0,7)!==month){epoch.current++;setMonth(check.check_in.slice(0,7));resetChat();}
       }
       setReload(v=>v+1);
-    } catch(e){setFormError(e instanceof Error?e.message:'Не вдалося зберегти зміну.');}
-    finally{setSaving(false);}
+    } catch(e){
+      if(e instanceof BoardError){
+        if(e.expired){lock();return;}
+        if(e.code==='OPS_STALE'){setProblem('stale');return;}
+        if(e.code==='UNKNOWN_SAVE')setProblem('unknown');
+      }
+      setFormError(e instanceof Error?e.message:'Не вдалося зберегти зміну.');
+    }finally{setSaving(false);}
   }
 
   async function ask(e:FormEvent) {
-    e.preventDefault();const q=prompt.trim();if(!canEdit||(!q&&!photo)||aiBusy||photoBusy||bulk)return;
-    const previous=previousHotelPrompt||undefined;
+    e.preventDefault();const q=prompt.trim();if(!canEdit||(!q&&!photo)||aiBusy||photoBusy||bulk||locked)return;
     const compound=Boolean(photo)||batchMode||isBatchPrompt(q);
     const stamp=epoch.current;setPrompt('');setAiBusy(true);setMessages(old=>[...old,{text:[photo?'Додано фото списку':'',q].filter(Boolean).join('\n'),side:'you'}]);
     try{
-      const r=await fetch(`${calendarApi}/${compound?'plan':'ai'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hotel,month,day:activeDay,prompt:q,previous,photo:photo||undefined})});
-      const j=await r.json();if(!r.ok)throw new Error(j.error);
+      const j=await boardRequest<Reply>(`${calendarApi}/${compound?'plan':'ai'}`,{
+        actor,timeout:50000,body:{hotel,month,day:activeDay,prompt:q,history:history.current,photo:photo||undefined},
+      });
       if(stamp!==epoch.current)return;
-      setPhoto('');setBatchMode(false);
+      const clarification=j.scope==='clarify'||Boolean(j.issues?.length);
+      setPhoto('');setBatchMode(compound&&j.scope!=='outside'&&clarification&&!j.lines?.length);
+      history.current=j.scope!=='outside'&&(!compound||clarification)?nextHistory(j.usedHistory===false?[]:history.current,q):[];
       setMessages(old=>[...old,{text:j.lines?.length||!j.issues?.length?j.message:[j.message,...j.issues].join('\n'),side:'ai'}]);
       if(j.lines?.length){clear();setBulk({lines:j.lines,issues:j.issues||[]});}
-      if(j.scope==='hotel')setPreviousHotelPrompt(q);
-      if(j.proposal){setSelected(null);setFrom(j.proposal,'ai');}
-    }catch(e){if(stamp===epoch.current)setMessages(old=>[...old,{text:e instanceof Error?e.message:'Не вдалося отримати відповідь.',side:'ai'}]);}
-    finally {setAiBusy(false);}
+      else if(j.proposal){setSelected(null);setFrom(j.proposal,'ai',j.review?.before);}
+    }catch(e){
+      if(stamp!==epoch.current)return;
+      if(e instanceof BoardError&&e.expired){
+        setMessages(old=>old.slice(0,-1));setPrompt(q);lock();return;
+      }
+      setMessages(old=>[...old,{text:e instanceof Error?e.message:'Не вдалося отримати відповідь.',side:'ai'}]);
+    }finally {setAiBusy(false);}
   }
 
   async function attach(file?:File) {
@@ -239,11 +361,36 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     if(signingOut)return;
     setSigningOut(true);setSignOutError('');
     try {
-      const res=await fetch('/api/ops/access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})});
-      if(!res.ok)throw new Error('Не вдалося завершити сеанс.');
+      await boardRequest('/api/ops/access',{body:{action:'logout'}});
       window.location.reload();
     }catch{setSignOutError('Не вдалося вийти. Спробуйте ще раз.');setSigningOut(false);}
   }
+
+  // A manual edit or a chat keystroke must not rebuild every cell of the month.
+  const grid=useMemo(()=>data&&(
+        <>
+        <MobileRoomList day={activeDay} data={data} onPick={room=>pickRoom(room,activeDay)}/>
+        <div ref={monthGrid} className={`${css.scroll} ${compact?css.compactScroll:''}`} tabIndex={0} aria-label={weekly?'Бронювання на тиждень':compact?'Місячна таблиця бронювань, компактний режим':'Таблиця бронювань, гортайте горизонтально'}>
+          <table className={`${css.grid} ${compact?css.compactGrid:weekly?css.weekGrid:''}`}>
+            <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
+              const dow=new Date(d+'T00:00:00Z').getUTCDay();
+              return <th key={d} scope="col" data-active={workspace&&d===activeDay||undefined} className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
+            })}</tr></thead>
+            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room} title={`${roomLabel(r)} · ${roomLayout(r)} · до ${r.capacity}`}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
+              const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
+              const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
+              const withNote=workspace&&items.some(i=>!i.origin&&i.note?.trim());
+              const label=`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}${withNote?' · Є примітка':''}`;
+              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>pickRoom(r.number,d)} data-note={withNote||undefined} aria-label={label} title={compact||weekly?label:undefined}>
+                {workspace&&compact&&names.length?<span aria-hidden="true">{occupied?items.some(i=>i.origin)?'●':names.length:'×'}</span>:
+                  weekly&&names.length?names.map((n,i)=><span key={i}>{n==='Веб-бронювання'?'Онлайн':n.trim().split(/\s/u)[0]}</span>):
+                  compact&&names.length?<span className={css.compactMark} aria-hidden="true"><span>{occupied?names[0].trim().split(/\s/u)[0]:'Закр.'}</span></span>:
+                  names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
+              </button></td>;
+            })}</tr>)}</tbody>
+          </table>
+        </div></>
+  ),[data,month,activeDay,weekly,compact,workspace,today,canEdit]);
 
   const Wrapper=workspace?'div':'main';
   const nextPage=weekly?addDays(week[week.length-1],1):`${moveMonth(month,1)}-01`;
@@ -254,7 +401,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     changeDay(isCalendarDay(next)?next:direction<0?previousPage:nextPage);
   };
 
-  return <Wrapper className={`${css.shell} ${compact?css.compactChrome:''} ${embedded||workspace?css.embedded:''} ${workspace?css.desk:''}`}>
+  return <Wrapper data-locked={locked||undefined} className={`${css.shell} ${compact?css.compactChrome:''} ${embedded||workspace?css.embedded:''} ${workspace?css.desk:''}`}>
     {!embedded&&!workspace&&<header className={css.top}>
       <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
       <div className={css.account}><span>{displayName}</span>{journalMode?<a className={css.ghost} href='/reservations'>До журналу</a>:<button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button>}</div>
@@ -272,7 +419,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
       {canEdit?<div className={`${css.actions} ${css.desktopActions}`}>
         {showChatTools&&<>
           <button className={css.secondary} onClick={()=>{dismissTip();setAiOpen(s=>!s);}} aria-expanded={aiOpen} aria-controls="ops-ai-chat"><SparkIcon/>AI-чат</button>
-          <button className={css.secondary} disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове бронювання</button>
+          <button className={css.secondary} disabled={!data} onClick={openBatch}>Групове бронювання</button>
         </>}
         <button className={css.primary} disabled={!data} onClick={newBooking}>+ Бронювання</button>
       </div>:<p className={css.info}>Лише перегляд</p>}
@@ -281,7 +428,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     {showChatTools&&<nav className={css.mobileSections} aria-label="Розділи бронювань">
       <button aria-controls="ops-calendar" aria-pressed={!aiOpen} onClick={()=>setAiOpen(false)}>Календар</button>
       <button aria-controls="ops-ai-chat" aria-pressed={aiOpen} onClick={()=>{dismissTip();setAiOpen(true);}}><SparkIcon/>AI-чат</button>
-      <button disabled={!data} onClick={()=>setBulk({lines:[],issues:[]})}>Групове</button>
+      <button disabled={!data} onClick={openBatch}>Групове</button>
     </nav>}
 
     {showTip&&<aside className={`${css.tip} ${compact?css.hideCompactTip:''}`} aria-label="Порада AI">
@@ -329,27 +476,14 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
         <div className={css.legend}><span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span><span className={css.hint}>{workspace?'Оберіть клітинку, щоб побачити деталі.':compact?'Натисніть на клітинку, щоб побачити деталі.':'День виїзду не займає ніч.'}</span></div>
         {error?<div className={css.feedback}><p role="alert">{error}</p><button className={css.secondary} onClick={()=>setReload(v=>v+1)}>Оновити</button></div>:!data?<p className={css.feedback} role="status">Завантажуємо шахматку…</p>:
         <>
-        <MobileRoomList day={activeDay} data={data} onPick={room=>pickRoom(room,activeDay)}/>
-        <div ref={monthGrid} className={`${css.scroll} ${compact?css.compactScroll:''}`} tabIndex={0} aria-label={weekly?'Бронювання на тиждень':compact?'Місячна таблиця бронювань, компактний режим':'Таблиця бронювань, гортайте горизонтально'}>
-          <table className={`${css.grid} ${compact?css.compactGrid:weekly?css.weekGrid:''}`}>
-            <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
-              const dow=new Date(d+'T00:00:00Z').getUTCDay();
-              return <th key={d} scope="col" data-active={workspace&&d===activeDay||undefined} className={d===today?css.today:dow===0||dow===6?css.weekend:''}><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></th>;
-            })}</tr></thead>
-            <tbody>{data.rooms.map(r=><tr key={r.number}><th scope="row" className={css.room} title={`${roomLabel(r)} · ${roomLayout(r)} · до ${r.capacity}`}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map(d=>{
-              const items=at(r.number,d),occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
-              const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests);
-              const withNote=workspace&&items.some(i=>!i.origin&&i.note?.trim());
-              const label=`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}${withNote?' · Є примітка':''}`;
-              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`} onClick={()=>pickRoom(r.number,d)} data-note={withNote||undefined} aria-label={label} title={compact||weekly?label:undefined}>
-                {workspace&&compact&&names.length?<span aria-hidden="true">{occupied?items.some(i=>i.origin)?'●':names.length:'×'}</span>:
-                  weekly&&names.length?names.map((n,i)=><span key={i}>{n==='Веб-бронювання'?'Онлайн':n.trim().split(/\s/u)[0]}</span>):
-                  compact&&names.length?<span className={css.compactMark} aria-hidden="true"><span>{occupied?names[0].trim().split(/\s/u)[0]:'Закр.'}</span></span>:
-                  names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
-              </button></td>;
-            })}</tr>)}</tbody>
-          </table>
-        </div></>}
+          <FindBooking key={loadKey} data={data} from={days[0]} to={days[days.length-1]} canEdit={canEdit} onPick={entry=>{
+            const firstNight=entry.check_in<days[0]?days[0]:entry.check_in;
+            const date=entry.check_in<=activeDay&&activeDay<entry.check_out?activeDay:firstNight;
+            pickRoom(entry.room,date);
+            if(canEdit&&!entry.origin)edit(entry);
+          }}/>
+          {grid}
+        </>}
       </section>
 
       {showChatTools&&aiOpen&&<aside className={css.ai} id="ops-ai-chat" aria-label="AI-чат">
@@ -372,7 +506,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
             <button type="button" aria-pressed={batchMode} className={batchMode?css.primary:css.secondary} onClick={()=>setBatchMode(m=>!m)}>Режим списку</button>
           </div>
           {photo&&<div className={css.photoPreview}><img src={photo} alt="Фото списку бронювань"/><button type="button" className={css.ghost} onClick={()=>setPhoto('')} disabled={aiBusy}>Прибрати фото</button></div>}
-          <label>Повідомлення<textarea value={prompt} maxLength={6000} rows={3} onChange={e=>setPrompt(e.target.value)} placeholder="Напр., пересели Гостя А в 23, Гостя Б в 24…"/></label>
+          <label>Повідомлення<textarea value={prompt} maxLength={6000} rows={3} readOnly={aiBusy} onChange={e=>setPrompt(e.target.value)} placeholder="Напр., пересели Гостя А в 23, Гостя Б в 24…"/></label>
           <button className={css.primary} disabled={!data?.aiEnabled||aiBusy||photoBusy||(!photo&&!prompt.trim())}>{photoBusy?'Готую фото…':'Надіслати'}</button>
         </form>
       </aside>}
@@ -382,13 +516,27 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
       <div className={css.dialogBody}>
         <div className={css.aiHeader}><div>{draft?.source==='ai'&&<p className={css.eyebrow}>Пропозиція AI</p>}<h2 id="ops-dialog-title">{draft?actionLabel[draft.change.action]:selected?`${roomLabel(selectedRoom||{number:selected.room})} · ${dateLabel(selected.date)}`:''}</h2></div><button className={css.iconButton} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
         {canEdit&&draft?<form className={css.form} onSubmit={save}>
+          {draft.before&&<div className={css.before}>
+            <strong>{labelRoom(draft.before.room)} · {draft.before.guests.join(' + ')}</strong>
+            <span>{dateLabel(draft.before.checkIn)} → {dateLabel(draft.before.checkOut)}</span>
+          </div>}
+          <fieldset className={`${css.form} ${css.editFields}`} disabled={saving||stale||problem==='unknown'}>
           {draft.change.action==='cancel'?<p>Звільнити дати цього бронювання? Запис про скасування залишиться в журналі.</p>:<>
             <label>Номер або будиночок<select value={draft.change.room||''} onChange={e=>patch({room:Number(e.target.value)})} required>
-              <option value="" disabled>Оберіть номер або будиночок</option>{data?.rooms.map(r=><option key={r.number} value={r.number}>{roomLabel(r)} · {roomLayout(r)}</option>)}
+              <option value="" disabled>Оберіть номер або будиночок</option>{data?.rooms.map(r=>{
+                const {check_in,check_out,id,action}=draft.change;
+                const clashes=(action==='edit'||action==='book')&&check_in&&check_out&&check_in<check_out
+                  ?entriesByRoom.get(r.number)?.filter(e=>e.id!==id&&e.check_in<check_out&&e.check_out>check_in):null;
+                return <option key={r.number} value={r.number}>{roomLabel(r)}{clashes?.length?clashes.some(e=>e.kind==='booking')?' · є гості':' · закрито':''} · {roomLayout(r)} · до {r.capacity}</option>;
+              })}
             </select></label>
             <div className={css.fields}>
-              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Заїзд':'З'}<input type="date" value={draft.change.check_in||''} onChange={e=>patch({check_in:e.target.value})} required /></label>
-              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Виїзд':'До (не включно)'}<input type="date" value={draft.change.check_out||''} onChange={e=>patch({check_out:e.target.value})} required /></label>
+              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Заїзд':'З'}<input type="date" min="2020-01-01" max="2099-12-31" value={draft.change.check_in||''} onChange={e=>{
+                const check_in=e.target.value;
+                const resetEnd=draft.change.action==='book'&&isCalendarDay(check_in)&&check_in>=(draft.change.check_out||'');
+                patch(resetEnd?{check_in,check_out:addDays(check_in,1)}:{check_in});
+              }} required /></label>
+              <label>{draft.change.action==='book'||draft.change.action==='edit'?'Виїзд':'До (не включно)'}<input type="date" min={draft.change.check_in&&isCalendarDay(draft.change.check_in)?addDays(draft.change.check_in,1):undefined} max="2100-01-01" value={draft.change.check_out||''} onChange={e=>patch({check_out:e.target.value})} required /></label>
             </div>
             {(draft.change.action==='book'||draft.change.action==='edit')&&<>
               <label>Гості, по одному на рядок<textarea value={editingGuests} rows={3} onChange={e=>{setEditingGuests(e.target.value);patch({});}} required /></label>
@@ -397,8 +545,14 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
             </>}
             {draft.change.action!=='open'&&<label>Примітка<textarea maxLength={1000} value={draft.change.note||''} onChange={e=>patch({note:e.target.value})} rows={2}/></label>}
           </>}
+          </fieldset>
+          {stale&&<p className={css.error} role="alert">Бронювання вже змінили або скасували. Відкрийте актуальний запис, щоб перевірити зміни. Ця чернетка закриється.</p>}
           {formError&&<p className={css.error} role="alert">{formError}</p>}
-          <div className={css.actions}><button type="button" className={css.secondary} disabled={saving} onClick={()=>setDraft(null)}>Назад</button><button className={css.primary} disabled={saving}>{saving?'Зберігаємо…':'Підтвердити'}</button></div>
+          <div className={css.actions}>
+            {stale||problem==='unknown'?<button type="button" className={css.secondary} disabled={saving} onClick={reviewLatest}>{saving?'Перевіряємо…':stale?'Оновити запис':'Закрити й перевірити календар'}</button>:
+              <button type="button" className={css.secondary} disabled={saving} onClick={()=>{if(selected){setDraft(null);setFormError('');}else clear();}}>{selected?'Назад':'Закрити'}</button>}
+            {!stale&&<button className={css.primary} disabled={saving}>{saving?'Зберігаємо…':problem==='unknown'?'Повторити той самий запит':draft.change.action==='cancel'?'Підтвердити скасування':'Зберегти зміни'}</button>}
+          </div>
         </form>:selected&&<>
           {at(selected.room,selected.date).length===0&&<p className={css.muted}>Номер вільний на цю ніч.</p>}
           {at(selected.room,selected.date).map(e=><div key={e.id} className={css.entry}>
@@ -413,6 +567,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
         </>}
       </div>
     </dialog>
-    {showChatTools&&data&&bulk&&<OpsBatch draft={bulk} hotel={hotel} day={activeDay} data={data} api={calendarApi} onClose={()=>setBulk(null)} onSaved={count=>{setBulk(null);setReload(v=>v+1);setNotice(`Збережено змін: ${count}.`);}}/>}
+    {showChatTools&&data&&bulk&&<OpsBatch actor={actor} onExpired={lock} draft={bulk} hotel={hotel} day={activeDay} data={data} api={calendarApi} onClose={()=>{history.current=[];setBulk(null);}} onSaved={count=>{history.current=[];setBulk(null);setReload(v=>v+1);setNotice(`Збережено змін: ${count}.`);}}/>}
+    {locked&&<ResumeBoard actor={actor} journalMode={journalMode} embedded={embedded} resume={resume}/>}
   </Wrapper>;
 }

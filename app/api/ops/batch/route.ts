@@ -7,6 +7,7 @@ export const dynamic='force-dynamic';
 
 export async function POST(req:Request) {
   const user=await getCalendarUser(req);
+  if(user===undefined)return opsJson({error:'Тимчасово не вдалося перевірити сеанс. Спробуйте ще раз.'},503);
   if(!user)return opsJson({error:'Увійдіть у шахматку.'},401);
   if(user.role!=='editor')return opsJson({error:'Цей сеанс дозволяє лише перегляд шахматки.'},403);
   const body=await opsInput(req,96000);
