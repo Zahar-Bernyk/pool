@@ -18,10 +18,16 @@ const primary=['home','journal','calendar','chat'] as const;
 type View=keyof typeof captions;
 type Props={name:string;email:string;role:'superadmin'|'admin'|null;site:'admin'|'reservations';
   initialView?:string;initialHotel?:Hotel;initialDay?:string;aiEnabled:boolean};
-type Context={hotel:Hotel;day:string;room?:number;create?:boolean};
+type Context={hotel:Hotel;day:string;room?:number;create?:boolean;checkout?:string};
+type BoardRoute=Context&{key:number;routeID:number};
 const dateFormat=new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'long',weekday:'long',timeZone:'Europe/Kyiv'});
 
-export function WebDesk({name,email,role,site,initialView,initialDay,initialHotel,aiEnabled}:Props) {
+// All retained screens, pending requests and chat history belong to one staff session.
+export function WebDesk(props:Props) {
+  return <Workspace key={[props.site,props.role,props.email].join(':')} {...props}/>;
+}
+
+function Workspace({name,email,role,site,initialView,initialDay,initialHotel,aiEnabled}:Props) {
   const edit=role==='superadmin', main=site==='admin';
   const sections=primary.filter(k=>edit||Boolean(role)&&(k==='home'||k==='calendar'));
   const fallback:View=role?(main?'home':edit?'journal':'calendar'):'pool';
@@ -30,13 +36,48 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
   }
   const [view,setView]=useState<View>(()=>allowed(initialView));
   const [context,setContext]=useState<Context>(()=>({hotel:initialHotel||'manor',day:initialDay||todayKyiv()}));
-  const [start,setStart]=useState<JournalStart>({});
+  const [board,setBoard]=useState<BoardRoute>(()=>({...context,key:0,routeID:0}));
+  const [journal,setJournal]=useState<{key:number;start?:JournalStart}>({key:0});
+  const [mounted,mount]=useState<Partial<Record<View,boolean>>>(()=>({[view]:true}));
   const [today,setToday]=useState(todayKyiv);
   const [error,setError]=useState(false),[leaving,setLeaving]=useState(false);
+  const scrollPositions=useRef<Partial<Record<View,number>>>({});
   const chatHistory=useRef<ChatHistory|null>(null);
   const menu=useRef<HTMLDialogElement>(null);
-  const [revision,refresh]=useState(0);
+  const logoutChannel=useRef<BroadcastChannel|null>(null);
   const events=(main?'':'https://pidgoretskyymaietok.com')+'/admin-restaurant';
+  useEffect(()=>{
+    // Stage read-only work after the first screen paints. A tap always takes
+    // priority and mounts immediately, even on data-saving connections.
+    if(!role||(navigator as Navigator&{connection?:{saveData?:boolean}}).connection?.saveData)return;
+    const timers:number[]=[];
+    function schedule(){
+      timers.splice(0).forEach(id=>window.clearTimeout(id));
+      if(document.hidden)return;
+      const warm=(key:View,delay:number)=>timers.push(window.setTimeout(()=>{
+        mount(prev=>prev[key]?prev:{...prev,[key]:true});
+      },delay));
+      warm('calendar',200);
+      if(edit)warm('journal',800);
+    }
+    schedule();
+    document.addEventListener('visibilitychange',schedule);
+    return()=>{document.removeEventListener('visibilitychange',schedule);timers.forEach(id=>window.clearTimeout(id));};
+  },[role,edit]);
+  useEffect(()=>{
+    const restore=(e:PageTransitionEvent)=>{if(e.persisted)location.reload();};
+    window.addEventListener('pageshow',restore);
+    // No bookings or staff data are sent across tabs.
+    if(typeof BroadcastChannel!=='undefined'){
+      const channel=new BroadcastChannel('pm:desk-logout');
+      channel.onmessage=e=>{if(e.data==='logout')location.reload();};
+      logoutChannel.current=channel;
+    }
+    return()=>{
+      window.removeEventListener('pageshow',restore);
+      logoutChannel.current?.close();logoutChannel.current=null;
+    };
+  },[]);
   const logout=async()=>{
     setLeaving(true);setError(false);
     try {
@@ -48,13 +89,26 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
         if(!res.ok)throw Error();
       }
       chatHistory.current=null;
+      logoutChannel.current?.postMessage('logout');
       location.replace(main?'/admin/login':'/reservations');
     } catch {setError(true);setLeaving(false);}
   };
-  function go(next:View,ctx?:Context,open:JournalStart={}) {
+  function activate(v:View,chosen:Context,open?:JournalStart) {
+    // Keep the current view's table and filters for ordinary tab switches.
+    // A shortcut may target a different day or request a fresh dialog.
+    if(v==='calendar')setBoard(prev=>({
+      ...chosen,key:prev.key+Number(prev.hotel!==chosen.hotel||prev.day!==chosen.day),
+      routeID:prev.routeID+Number(Boolean(chosen.room||chosen.create)),
+    }));
+    if(v==='journal'&&open)setJournal(prev=>({key:prev.key+1,start:open}));
+    mount(prev=>prev[v]?prev:{...prev,[v]:true});
+    setContext({hotel:chosen.hotel,day:chosen.day});
+    setView(v);
+  }
+  function go(next:View,ctx?:Context,open?:JournalStart) {
     menu.current?.close();
     const v=allowed(next);
-    if(v===view&&!ctx&&!open.create)return;
+    if(v===view&&!ctx&&!open)return;
     const chosen=ctx||{hotel:context.hotel,day:context.day};
     const url=new URL(location.href);
     url.searchParams.set('view',v);
@@ -62,9 +116,11 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
     if(v==='calendar'||v==='chat'){
       url.searchParams.set('hotel',chosen.hotel);url.searchParams.set('day',chosen.day);
     }
+    scrollPositions.current[view]=window.scrollY;
     history.pushState({},'',url);
-    setContext(chosen);setView(v);setStart(open);
-    window.scrollTo(0,0);
+    activate(v,chosen,open);
+    const top=ctx||open?0:scrollPositions.current[v]||0;
+    requestAnimationFrame(()=>window.scrollTo({top,behavior:'instant'}));
   }
   const sync=useCallback((hotel:Hotel,day:string)=>{
     setContext(prev=>prev.hotel===hotel&&prev.day===day?prev:{hotel,day});
@@ -73,13 +129,16 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
     url.searchParams.set('day',day);url.searchParams.set('hotel',hotel);
     history.replaceState({},'',url);
   },[]);
-  const calendar=(hotel:Hotel,day:string,room?:number,create?:boolean)=>go('calendar',{hotel,day,room,create});
+  const syncBoard=useCallback((hotel:Hotel,day:string)=>{
+    setBoard(prev=>prev.hotel===hotel&&prev.day===day?prev:{hotel,day,key:prev.key,routeID:prev.routeID});
+    sync(hotel,day);
+  },[sync]);
+  const calendar=(hotel:Hotel,day:string,room?:number,create?:boolean,checkout?:string)=>go('calendar',{hotel,day,room,create,checkout});
   useEffect(()=>{
     function back(){
       menu.current?.close();
       const q=new URLSearchParams(location.search),hotel=q.get('hotel'),day=q.get('day');
-      setContext({hotel:isHotel(hotel)?hotel:initialHotel||'manor',day:isoDate(day)?day:initialDay||todayKyiv()});
-      setView(allowed(q.get('view')));setStart({});refresh(n=>n+1);
+      activate(allowed(q.get('view')),{hotel:isHotel(hotel)?hotel:initialHotel||'manor',day:isoDate(day)?day:initialDay||todayKyiv()});
     }
     const timer=setInterval(()=>setToday(todayKyiv()),30000);
     window.addEventListener('popstate',back);
@@ -89,18 +148,20 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
     <Icon name={key}/><span>{captions[key]}</span></button>;
   const navigation=(small:boolean)=><div className={css.navBody}>
     <div className={css.brand}><span aria-hidden="true"><svg width="25" height="25" viewBox="0 0 32 32" fill="none">
-      <path d="M4 25V7h1.4L16 21 26.6 7H28v18" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>
+      <path fill="#fff" d="M2 27V5h5l9 10 9-10h5v22h-5V13L16 23 7 13v14z"/>
+      <path fill="#a7d9ff" d="m2 5 5 8v14H2zm14 10 9-10h5L16 23z"/>
     </svg></span><strong>PMaietok</strong>{small&&<button className={css.icon} aria-label="Закрити меню" onClick={()=>menu.current?.close()}><Icon name="close"/></button>}</div>
     <nav aria-label="Робочі розділи" className={css.nav}>
       {sections.map(tab)}
       {!role&&<a href={'https://'+journalHost}><Icon name="journal"/>Журнал і шахматка<Icon name="open" size={15}/></a>}
-      <h2>Керування</h2>
+      <h2>Робота зі зміною</h2>
       {tools.slice(0,2).map(k=>main?tab(k):<a key={k} href={'https://pidgoretskyymaietok.com/admin?view='+k}><Icon name={k}/>{captions[k]}<Icon name="open" size={15}/></a>)}
       <a href={events}><Icon name="events"/>Події<Icon name="open" size={15}/></a>
       {main&&tab('vacancies')}
     </nav>
     <div className={css.account}>
-      <span><strong>{name===email?email.split('@')[0]:name}</strong><small>{edit?'Суперадміністратор':'Адміністратор'}</small></span>
+      <b aria-hidden="true">{(name||email).trim().slice(0,1).toLocaleUpperCase('uk')}</b>
+      <span><strong>{name===email?email.split('@')[0]:name}</strong><small title={edit?'Суперадміністратор':'Адміністратор'}>{edit?'Повний доступ':'Адміністратор'}</small></span>
       <button className={css.icon} type="button" title="Вийти" aria-label="Вийти" disabled={leaving} onClick={logout}><Icon name="leave" size={18}/></button>
     </div>
     {error&&<p role="alert">Не вдалося вийти. Спробуйте ще раз.</p>}
@@ -111,17 +172,25 @@ export function WebDesk({name,email,role,site,initialView,initialDay,initialHote
     <div className={css.frame}>
       <header className={css.header}>
         <button type="button" aria-label="Відкрити меню" className={css.icon} onClick={()=>menu.current?.showModal()}><Icon name="menu"/></button>
-        <h1>{captions[view]}</h1>
-        <span className={css.date}>{dateFormat.format(new Date(today+'T12:00:00Z'))} · Київ</span>
-        {view==='home'&&edit?<button type="button" className={css.primary} aria-label="Додати запис" onClick={()=>go('journal',undefined,{create:true})}><Icon name="plus" size={18}/><span>Додати</span></button>:<span className={css.spacer}/>}
+        <h1>{view==='home'?'Огляд зміни':captions[view]}</h1>
+        <span className={css.date}><Icon name="calendar" size={17}/>{dateFormat.format(new Date(today+'T12:00:00Z'))} · Київ</span>
+        {view==='home'&&edit?<button type="button" className={css.primary} aria-label="Нове бронювання" onClick={()=>calendar(context.hotel,today,undefined,true)}><Icon name="plus" size={18}/><span>Бронювання</span></button>:<span className={css.spacer}/>}
       </header>
-      <div key={view+revision} className={css.content}>
-        {view==='home'&&role&&<Overview canEdit={edit} aiEnabled={aiEnabled} onCalendar={calendar} onJournal={open=>go('journal',undefined,open)} events={events}/>}
-        {view==='journal'&&edit&&<Journal name={name} aiEnabled={aiEnabled} start={start} onCalendar={calendar}/>}
-        {view==='calendar'&&role&&<OpsBoard displayName={name} canEdit={edit} journalMode workspace initialHotel={context.hotel}
-          initialDay={context.day} initialRoom={context.room} initialNew={context.create} onContextChange={sync} onChat={edit?()=>go('chat'):undefined}/>}
+      <div className={css.content}>
+        {role&&mounted.home&&<div hidden={view!=='home'}>
+          <Overview active={view==='home'} canEdit={edit} aiEnabled={aiEnabled} onCalendar={calendar} onJournal={open=>go('journal',undefined,open)} events={events}/>
+        </div>}
+        {edit&&mounted.journal&&<div hidden={view!=='journal'}>
+          <Journal key={journal.key} active={view==='journal'} name={name} aiEnabled={aiEnabled} start={journal.start}
+            defaultHotel={context.hotel} defaultDay={context.day} onCalendar={calendar}/>
+        </div>}
+        {role&&mounted.calendar&&<div hidden={view!=='calendar'}>
+          <OpsBoard key={board.key} active={view==='calendar'} displayName={name} canEdit={edit} journalMode workspace
+            routeID={board.routeID} initialHotel={board.hotel} initialDay={board.day} initialRoom={board.room}
+            initialNew={board.create} initialCheckout={board.checkout} onContextChange={syncBoard} onChat={edit?()=>go('chat'):undefined}/>
+        </div>}
         {view==='chat'&&edit&&<DeskChat hotel={context.hotel} day={context.day} onCalendar={calendar} onContextChange={sync} aiEnabled={aiEnabled} historyRef={chatHistory}/>}
-        {main&&(view==='pool'||view==='hotel'||view==='vacancies')&&<Suspense fallback={<p className={css.message} role="status">Завантажуємо…</p>}>
+        {main&&(view==='pool'||view==='hotel'||view==='vacancies')&&<Suspense key={view} fallback={<p className={css.message} role="status">Завантажуємо…</p>}>
           <AdminDashboard section={view} email={email}/>
         </Suspense>}
       </div>

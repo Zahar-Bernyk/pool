@@ -197,7 +197,7 @@ export function VoiceNote({onCancel, onResult}: Props) {
   const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 
   return <div className={styles.note} role="group" aria-label="Голосове повідомлення">
-    <div className={styles.controls}>
+    <div className={styles.controls} data-phase={phase}>
       <button type="button" aria-label="Скасувати запис" title="Скасувати запис"
         onClick={() => { discard.current?.(); onCancel(); }}><Icon name="cancel"/></button>
       {canSubmit ? <>
