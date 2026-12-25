@@ -4,22 +4,20 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { actionLabel, addDays, hotelNames, isHotel, isoDate, monthValid, sharingLabel, type Calendar, type Hotel } from '@/lib/ops/types';
 import OpsBatch, { bookingPhoto } from '@/app/ops-forclients/ops-batch';
 import { VoiceNote } from './VoiceNote';
+import { ChatStarterDeck } from './ChatStarterDeck';
 import { askChat, calendarApi, requestJson, requestMode, type Widget, type Answer, type Proposal } from './chat-request';
 import css from './desk-chat.module.css';
 
 type ChatProps = {
   hotel: Hotel;
   day: string;
-  onCalendar: (hotel: Hotel, day: string, room?: number) => void;
+  onCalendar: (hotel: Hotel, day: string, room?: number, create?: boolean, checkout?: string) => void;
   aiEnabled: boolean;
   historyRef?: MutableRefObject<ChatHistory | null>;
   onContextChange: (hotel: Hotel, day: string) => void;
 };
 
 const icons = {
-  bed: 'M3 18V6m18 12v-4a3 3 0 0 0-3-3H3m0 5h18M6 11V8h4a2 2 0 0 1 2 2v1',
-  calendar: 'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM8 3v4m8-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',
-  swap: 'M3 7h17l-4-4m5 14H4l4 4',
   add: 'M12 4v16M4 12h16',
   close: 'M6 6l12 12M6 18 18 6',
   mic: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3',
@@ -51,20 +49,25 @@ function RoomResults({widget, onCalendar}: {widget: Widget; onCalendar: ChatProp
       <small>{hotelNames[hotel]} · {dates}</small>
     </div>
     {!items.length && <p>{free ? 'На ці дати немає вільних номерів за запитом.' : 'За цим запитом записів немає.'}</p>}
-    {items.slice(0, limit).map((item, i) => {
-      const departure = item.kind === 'departure';
-      const label = departure ? 'Виїзд' : item.kind === 'arrival' ? 'Заїзд' : '';
-      // The checkout date may already show a different guest.
-      const night = departure ? addDays(item.checkOut, -1) : item.checkIn < start ? start : item.checkIn;
-      return <button key={i} className={css.room} onClick={() => onCalendar(hotel, night, item.room)}>
-        <span><strong>{item.label}</strong>
-          <small>{free ? item.layout : item.external ? 'Онлайн-бронювання' : item.guests.join(' · ')}</small>
-        </span>
-        <span>{free ? 'До ' + item.capacity + (item.capacity === 1 ? ' особи' : ' осіб') :
-          label ? label + ' · ' + date(departure ? item.checkOut : item.checkIn) : range(item.checkIn, item.checkOut)}</span>
-        <Icon name="next" size={15}/>
-      </button>;
-    })}
+    {!!items.length && <div className={css.roomList} data-free={free}>
+      {items.slice(0, limit).map((item, i) => {
+        const departure = item.kind === 'departure';
+        const label = departure ? 'Виїзд' : item.kind === 'arrival' ? 'Заїзд' : '';
+        // The checkout date may already show a different guest.
+        const night = departure ? addDays(item.checkOut, -1) : item.checkIn < start ? start : item.checkIn;
+        const capacity = 'До ' + item.capacity + (item.capacity === 1 ? ' особи' : ' осіб');
+        return <button key={i} className={css.room} data-kind={item.kind}
+          aria-label={free ? 'Створити бронювання · ' + item.label + ' · ' + dates + ' · ' + item.layout + ' · ' + capacity : undefined}
+          onClick={() => free ? onCalendar(hotel, start, item.room, true, end) : onCalendar(hotel, night, item.room)}>
+          <span><strong>{item.label}</strong>
+            <small>{free ? item.layout : item.external ? 'Онлайн-бронювання' : item.guests.join(' · ')}</small>
+          </span>
+          <span>{free ? capacity :
+            label ? label + ' · ' + date(departure ? item.checkOut : item.checkIn) : range(item.checkIn, item.checkOut)}</span>
+          <Icon name={free ? "add" : "next"} size={free ? 18 : 15}/>
+        </button>;
+      })}
+    </div>}
     <div className={css.actions}>
       {items.length > 4 && <button onClick={() => setLimit(limit === 4 ? items.length : 4)}>
         {limit === 4 ? 'Ще ' + (items.length - 4) : 'Згорнути'}
@@ -116,6 +119,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   const last = turns.at(-1);
   const draft = last && !last.outcome && (last.proposal || last.plan) ? last : undefined;
   const locked = !!busy || recording || !!draft;
+  const showStarter = !turns.length && busy !== 'ask' && !recording && !photo && !group && !text.trim();
   const mode = requestMode(text.trim(), journal, !!photo, group);
   const tooLong = text.trim().length > mode.limit;
 
@@ -134,7 +138,11 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) setMenuOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      menu.current?.querySelector('button')?.focus();
+    };
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
@@ -226,19 +234,10 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
       const result = await requestJson<{result: unknown}>(calendarApi, signal,
         {hotel, requestId: draft.id, change: proposal.change});
       if (!('result' in result)) throw new Error('Перевірте збереження в шахматці.');
+      window.dispatchEvent(new Event('pm:refresh'));
       resolve('Зміну збережено');
     });
   }
-
-  const examples = journal ? [
-    {icon:'calendar', title:'За місяць', prompt:'Покажи підсумки журналу за цей місяць.'},
-    {icon:'people', title:'Замовлення', prompt:'Скільки замовлень цього місяця?'},
-    {icon:'new', title:'Завдатки', prompt:'Скільки записів про завдатки цього місяця?'},
-  ] as const : [
-    {icon:'bed', title:'Вільні номери', prompt:'Які номери вільні на одну ніч з ' + date(day) + '?'},
-    {icon:'calendar', title:'Бронювання', prompt:'Покажи всі бронювання на ' + day},
-    {icon:'swap', title:'Заїзди й виїзди', prompt:'Покажи заїзди й виїзди на ' + date(day)},
-  ] as const;
 
   if (!aiEnabled) return <section className={css.chat}>
     <div className={css.empty}>
@@ -263,23 +262,23 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
         </select>
         <Icon name="down" size={14} />
       </div>
-      {!journal && <input aria-label="Обрана дата" type="date" min="2020-01-01" max="2099-12-31" disabled={locked}
-        value={day} onChange={e => {
-          const value = e.target.value;
-          if (isoDate(value) && monthValid(value.slice(0,7))) onContextChange(hotel, value);
-        }}/>}
+      {!journal && !showStarter && <label className={css.selectedDay} title={date(day)}>
+        <span aria-hidden="true">{Number(day.slice(-2))}</span>
+        <input aria-label="Обрана дата" type="date" min="2020-01-01" max="2099-12-31" disabled={locked}
+          value={day} onChange={e => {
+            const value = e.target.value;
+            if (isoDate(value) && monthValid(value.slice(0,7))) onContextChange(hotel, value);
+          }}/>
+      </label>}
       <button className={css.circle} aria-label="Новий чат" title="Новий чат" disabled={locked} onClick={reset}><Icon name="new"/></button>
     </header>
     <div className={css.thread} ref={thread} role="log" aria-label="Повідомлення">
-      {!turns.length && busy !== 'ask' && <div className={css.empty}>
-        <h2>{journal ? 'Що підсумувати?' : 'Чим допомогти?'}</h2>
-        <p>{journal ? 'Загальні показники за поточний місяць' : 'Знайду бронювання або підготую зміни.'}</p>
-        <div className={css.examples}>
-          {examples.map(example => <button className={css.pill} key={example.title}
-            disabled={locked || !!text || !!photo || group} onClick={() => send(example.prompt)}>
-            <Icon name={example.icon} size={18}/>{example.title}
-          </button>)}
-        </div>
+      {showStarter && <ChatStarterDeck key={journal ? 'journal' : hotel} day={day} journal={journal} disabled={locked}
+        onDayChange={value => onContextChange(hotel, value)} onAsk={send}/>}
+      {!turns.length && busy !== 'ask' && !recording && (photo || group) && <div className={css.empty}>
+        <span className={css.importMark}><Icon name={photo ? 'photo' : 'people'} size={27}/></span>
+        <h2>Групове бронювання</h2>
+        <p>Вкажіть гостей і дати проживання. Перед збереженням можна перевірити й змінити розселення.</p>
       </div>}
       {turns.map(turn => <article key={turn.id} className={css.turn}>
         <p className={css.bubble}>{turn.prompt}</p>
@@ -329,10 +328,11 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
               </div>}
               <input ref={picker} type="file" accept="image/*" hidden onChange={e => {attach(e.target.files?.[0]); e.target.value = '';}}/>
             </div>}
-            <textarea aria-label="Повідомлення" rows={1} disabled={locked} value={text} onChange={e => setText(e.target.value)}
+            <textarea aria-label="Повідомлення" aria-keyshortcuts="Control+Enter Meta+Enter" rows={1} disabled={locked} value={text} onChange={e => setText(e.target.value)}
               placeholder={journal ? 'Запитайте про журнал' : photo ? 'Додайте уточнення' : group ? 'Вставте список гостей і дати' : 'Запитайте про номери'}
               onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !group && !photo && window.matchMedia('(pointer:fine)').matches) {
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                if (e.ctrlKey || e.metaKey || (!group && !photo && window.matchMedia('(pointer:fine)').matches)) {
                   e.preventDefault(); send(text);
                 }
               }}
@@ -347,7 +347,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
             </label>}
             <button className={css.circle} type="button" aria-label="Голосове повідомлення" title="Голосове повідомлення" disabled={locked}
               onClick={() => {setMenuOpen(false); setError(''); setRecording(true);}}><Icon name="mic" size={22}/></button>
-            {(text || photo) && <button aria-label="Надіслати" className={css.send} disabled={locked || tooLong || text.trim().length < mode.min}>
+            {(text || photo) && <button aria-label="Надіслати" className={css.send} title="Надіслати (Ctrl/⌘ + Enter)" disabled={locked || tooLong || text.trim().length < mode.min}>
               <Icon name="send" size={21}/>
             </button>}
           </form>
@@ -358,7 +358,10 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
     </footer>
     {calendar && draft?.plan && <div className={css.batch}>
       <OpsBatch draft={draft.plan} hotel={hotel} day={draft.day} data={calendar} api={calendarApi}
-        onClose={() => setCalendar(null)} onSaved={count => resolve('Збережено змін · ' + count)} />
+        onClose={() => setCalendar(null)} onSaved={count => {
+          window.dispatchEvent(new Event('pm:refresh'));
+          resolve('Збережено змін · ' + count);
+        }} />
     </div>}
   </section>;
 }

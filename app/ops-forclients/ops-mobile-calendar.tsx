@@ -51,8 +51,8 @@ export function MobileDayPicker({day,today,onDayChange,canBook,onBook}:{
   </div>;
 }
 
-export function MobileRoomList({day,data,onPick}:{
-  day:string;data:Calendar;onPick:(room:number)=>void;
+export function MobileRoomList({day,data,onPick,canEdit}:{
+  day:string;data:Calendar;canEdit:boolean;onPick:(room:number)=>void;
 }) {
   const current=data.entries.filter(e=>e.check_in<=day&&e.check_out>day);
   return <div className={css.mobileRooms}>
@@ -62,10 +62,10 @@ export function MobileRoomList({day,data,onPick}:{
           const entries=current.filter(e=>e.room===room.number);
           const bookings=entries.filter(e=>e.kind==='booking');
           const closed=entries.some(e=>e.kind==='closed');
-          const status=bookings.length?'Заброньовано':closed?'Закрито':'Вільно';
+          const status=bookings.length?'Заброньовано':closed?'Закрито':canEdit?'+ Забронювати':'Вільно';
           const guests=bookings.flatMap(e=>e.guests);
           return <li key={room.number}>
-            <button type="button" className={css.roomCard} onClick={()=>onPick(room.number)}>
+            <button type="button" className={css.roomCard} data-free={canEdit&&!entries.length||undefined} onClick={()=>onPick(room.number)}>
               <span className={css.roomCardHead}>
                 <strong>{roomLabel(room)}</strong>
                 <span className={`${css.statusPill} ${bookings.length?css.booked:closed?css.closed:''}`}>{status}</span>
