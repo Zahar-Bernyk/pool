@@ -19,7 +19,7 @@
 :where(.desk) :where(button,a){touch-action:manipulation;cursor:pointer}
 .desk :where(button:disabled){cursor:default;opacity:.55}
 :where(.desk) :where(svg){flex-shrink:0;vertical-align:middle}
-.desk :where(button,a,input,select,textarea):focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.desk :where(button,a,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .desk :is(.navBody,.header,.bottom,.overview) :where(h1,h2,h3,p){margin:0}
 :where(.desk) :where(.navBody,.header,.bottom,.overview) :where(button,a){
   text-decoration:none; color:inherit; padding:0; background:none; border:0; letter-spacing:inherit;
@@ -68,6 +68,9 @@
 .problem button{font-weight:630;text-decoration:underline}
 .metrics>*,.rooms,.issues{border-radius:21px;border:1px solid var(--line);background:var(--surface);box-shadow:0 2px 6px #202d5804}
 .metrics{display:grid;grid-template-columns:minmax(277px,2fr) repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+@media(min-width:1161px){
+  .metrics[data-metrics="3"]{grid-template-columns:minmax(277px,1.7fr) repeat(3,minmax(0,1fr))}
+}
 .metrics>:is(button,div){display:flex;flex-direction:column;justify-content:space-between;position:relative;gap:12px;min-width:0;text-align:left;padding:21px clamp(14px,1.35vw,22px)}
 .metrics button:hover,.hotelName:hover,.finding:hover{background:var(--soft)}
 .metrics :is(button,div)>span{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:540;letter-spacing:-.02em}
@@ -90,27 +93,37 @@
 .availability div{flex-wrap:wrap;gap:6px}
 .availability button{font-size:13px;padding:0 10px;min-height:38px;gap:4px;background:#102f9c66;border:1px solid #ffffff40;border-radius:22px;font-weight:510}
 .metrics .availability button:hover{background:#082691b0}
+.desk .availability button:focus-visible{outline-color:#fff}
 .columns{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);align-items:start;gap:18px}
 .rooms,.issues{min-width:0;overflow:hidden;padding:23px 24px}
 .columns h3{font-size:20px;font-weight:630;line-height:1.25;letter-spacing:-.035em}
-.roomTitle,.roomTitle>div,.issues h3,.addEntry{display:flex;align-items:center;gap:8px}
-.roomTitle{justify-content:space-between;flex-wrap:wrap}
-.roomTitle>div{padding:3px;border-radius:30px;background:var(--soft);gap:2px}
-.roomTitle button{min-height:34px;border-radius:22px;padding:0 14px;font-size:13px;font-weight:550}
-.roomTitle [aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.roomTitle,.issues h3,.addEntry{display:flex;align-items:center;gap:8px}
+.roomTitle{flex-wrap:wrap}
+.resultCount{background:var(--soft);color:var(--muted);font-size:13px;font-weight:560;padding:3px 9px;border-radius:14px}
 .hotel .noFree{padding:11px 0;color:var(--muted);font-size:14px}
 .issues h3 span{padding:4px 8px;font-size:13px;color:var(--rust);background:var(--orange);border-radius:9px}
 .issues .addEntry{font-weight:550;color:var(--accent);min-height:44px;font-size:14px;border-top:1px solid var(--line);width:100%}
 .legend,.issues>p{display:flex;color:var(--muted);font-size:13px;line-height:1.55;margin-top:8px}
-.legend{gap:6px 15px;flex-wrap:wrap}
-.legend span{display:flex;align-items:center;gap:6px}
-.legend i{display:block;width:12px;height:12px;border-radius:4px}
-.rooms [data-state]{background:var(--surface);border:1px solid var(--line);color:var(--ink)}
-.rooms [data-state=booking]{color:var(--pine);background:var(--green);border-color:transparent}
-.rooms [data-state=closed]{color:var(--rust);background:var(--orange);border-color:transparent}
-.rooms [data-state=hold]{background:var(--soft);color:var(--muted);border:1px dashed currentColor}
-.hotel{margin-top:19px;border-top:1px solid var(--line);padding-top:10px}
-.hotelName{width:calc(100% + 14px);margin-inline:-7px;padding:8px 7px;border-radius:9px;gap:6px;text-align:left}
+.legend{gap:5px;flex-wrap:wrap;margin-top:12px}
+.legend button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;line-height:1.2;min-height:38px;border-radius:23px;padding:0 11px;font-weight:530;color:var(--ink);background:var(--soft)}
+.legend button:hover{box-shadow:inset 0 0 0 1px var(--muted)}
+.legend button[aria-pressed=true]{color:var(--surface);background:var(--ink)}
+.legend button[aria-pressed=true]:focus-visible{outline-color:var(--accent)}
+.legend i{width:10px;height:10px;border-radius:3px}
+.legend b{font-weight:530;color:var(--muted)}
+.legend [aria-pressed=true] b{color:inherit}
+.legend [data-state=booking],.distribution [data-state=booking]{background:#26b58b}
+.legend [data-state=closed],.distribution [data-state=closed]{background:#ed914e}
+.legend [data-state=hold],.distribution [data-state=hold]{background:#a38ce9;border:0}
+.distribution{width:100%;display:flex;height:4px;gap:2px;margin:3px 0 14px}
+.distribution i{border-radius:4px}
+.distribution [data-state=free]{background:var(--line);border:0}
+.rooms :where([data-state]){background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+.rooms :where([data-state=booking]){color:var(--pine);background:var(--green);border-color:transparent}
+.rooms :where([data-state=closed]){color:var(--rust);background:var(--orange);border-color:transparent}
+.rooms :where([data-state=hold]){background:var(--soft);color:var(--muted);border:1px dashed currentColor}
+.hotel{margin-top:12px}
+.hotelName{min-height:44px;width:calc(100% + 14px);margin-inline:-7px;padding:8px 7px;border-radius:9px;gap:6px;text-align:left}
 .hotelName strong{font-size:16px;font-weight:600;letter-spacing:-.022em}
 .hotelName span,.hotelName svg{color:var(--muted);font-size:13px;white-space:nowrap}
 .hotelName span{margin-left:auto}
@@ -139,6 +152,7 @@
 @media(max-width:1160px){
   .desk{--rail:202px;--pad:22px}
   .metrics{grid-template-columns:minmax(270px,1.4fr) repeat(2,minmax(0,1fr))}
+  .metrics[data-metrics="3"]>:last-child{grid-column:span 2}
   .availability{grid-row:span 2;padding-inline:16px}
   .metrics>:is(button,div){flex-direction:row;align-items:center;padding:13px;gap:6px}
   .metrics :is(button,div)>span{flex-direction:row;align-items:center;gap:7px}
@@ -208,22 +222,20 @@
   .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
   .availability{grid-column:1/-1;grid-row:auto;gap:6px;padding:17px 18px}
   .availability button{min-height:40px}
-  .metrics>:is(button,div){gap:5px;min-height:66px;padding:10px 12px;border-radius:17px}
+  .metrics>:is(button,div){flex-wrap:wrap;gap:5px;min-height:66px;padding:10px 12px;border-radius:17px}
   .metrics :is(button,div)>span{font-size:13px;gap:7px}
   .metrics i{width:29px;height:29px;border-radius:9px}
   .metrics strong{font-size:23px}
   .availability strong{font-size:39px}
   .refresh span{display:none}
-  .roomTitle button{min-height:38px;padding:0 12px}
   .issues,.rooms{padding:17px 15px;border-radius:18px}
   .row{margin-bottom:14px}
   .columns h3{font-size:18px}
   .hotelName strong{font-size:15px}
   .hotelName span,.refresh,.legend{font-size:12px}
-  .legend{column-gap:11px}
+  .legend button{min-height:42px;font-size:12px;padding:0 9px;gap:5px}
   .roomGrid{gap:5px}
   .roomGrid button[data-house=true]{font-size:12px}
-  .hotel[data-hotel=opal] .roomGrid{grid-template-columns:repeat(7,minmax(0,1fr))}
   .roomGrid button{height:44px;font-size:14px}
 }
 @media(max-width:410px){
@@ -231,13 +243,29 @@
   .metrics>:is(button,div){min-height:55px}
   .roomGrid button{height:44px}
 }
-@media(max-width:360px){
-  .refresh span{display:none}
-  .roomGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .hotel .roomGrid button[data-house=true]:last-child{grid-column:span 4}
+@media(max-width:400px){
+  .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .legend button:last-child:nth-child(odd){grid-column:1/-1}
   .hotel[data-hotel=opal] .roomGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:350px){
+  .roomGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .roomGrid button[data-house=true]:only-child{grid-column:1/-1}
+  .availability{padding-inline:14px}
+  .availability button{padding-inline:8px}
 }
 @media(prefers-reduced-motion:reduce){
   .roomGrid button,.bottom button,.bottom svg{transition:none}
   .bottom button:active svg{transform:none}
+}
+
+@media(pointer:coarse){
+  .legend button,.availability button,.desk .expand,.desk .ask{min-height:44px}
+  .desk .icon{width:44px;height:44px}
+  .header .primary{min-height:44px;min-width:44px}
+}
+@media(forced-colors:active){
+  .legend [aria-pressed=true]{outline:2px solid Highlight}
+  .roomGrid button[data-state=booking]{border:3px double ButtonText}
+  .roomGrid button[data-state=closed]{text-decoration:line-through}
 }

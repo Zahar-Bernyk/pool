@@ -1,3 +1,4 @@
+import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 
 // ⚠️ ТІЛЬКИ для сервера. Обходить RLS — ніколи не імпортувати в клієнтський код.

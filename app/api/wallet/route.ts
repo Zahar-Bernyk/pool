@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { buildPkpass, walletConfigured, pemLabel, type PassField } from '@/lib/pkpass';
+import { buildPkpass, walletConfigured, type PassField } from '@/lib/pkpass';
 import { categoryById } from '@/lib/rooms';
 import { fmtDate, kyivInstant } from '@/lib/dates';
 import { allow, clientIp, tooMany } from '@/lib/rate-limit';
@@ -13,20 +13,6 @@ export async function GET(req: Request) {
   if (!allow(`wallet:${clientIp(req)}`, 30, 60_000)) return tooMany();
 
   const { searchParams } = new URL(req.url);
-  // Діагностика налаштувань: /api/wallet?debug=1
-  // Показує ЛИШЕ тип кожного значення, ніколи — сам сертифікат чи ключ.
-  if (searchParams.get('debug') === '1') {
-    return NextResponse.json({
-      configured: walletConfigured(),
-      PASS_TYPE_ID: process.env.PASS_TYPE_ID || '(не задано)',
-      PASS_TEAM_ID: process.env.PASS_TEAM_ID || '(не задано)',
-      PASS_CERT_B64: pemLabel(process.env.PASS_CERT_B64),
-      PASS_KEY_B64: pemLabel(process.env.PASS_KEY_B64),
-      PASS_WWDR_B64: pemLabel(process.env.PASS_WWDR_B64),
-      hint: 'CERT має бути CERTIFICATE, WWDR — CERTIFICATE, KEY — PRIVATE KEY або RSA PRIVATE KEY',
-    });
-  }
-
   const code = (searchParams.get('code') || '').trim().toUpperCase();
   const token = (searchParams.get('t') || '').trim();
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -148,9 +134,9 @@ export async function GET(req: Request) {
         'Cache-Control': 'no-store',
       },
     });
-  } catch (e) {
+  } catch {
     return NextResponse.json(
-      { error: 'PASS_ERROR', message: e instanceof Error ? e.message : String(e) },
+      { error: 'PASS_ERROR', message: 'Не вдалося створити квиток. Спробуйте пізніше.' },
       { status: 500 },
     );
   }

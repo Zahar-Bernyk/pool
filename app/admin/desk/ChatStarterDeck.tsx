@@ -1,11 +1,17 @@
 'use client';
 
 import {useEffect, useId, useRef, useState} from 'react';
-import {addDays, isoDate, monthValid} from '@/lib/ops/types';
+import {addDays, isoDate, monthValid, todayKyiv} from '@/lib/ops/types';
 import css from './chat-starter.module.css';
 
 const clock = new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Kyiv', hourCycle:'h23', hour:'2-digit'});
 const shortDate = new Intl.DateTimeFormat('uk-UA', {day:'numeric', month:'long', timeZone:'UTC'});
+
+const abbreviatedDate = new Intl.DateTimeFormat('uk-UA', {day:'numeric', month:'short', timeZone:'UTC'});
+function stayDate(day:string, year:string) {
+  const label = abbreviatedDate.format(new Date(day + 'T00:00:00Z'));
+  return day.startsWith(year) ? label : label + ' ' + day.slice(0,4);
+}
 
 function greeting() {
   const hour = Number(clock.format(new Date()));
@@ -39,20 +45,24 @@ function Glint() {
 const nightsLabel = (n:number) => n === 1 ? '1 ніч' : n === 7 ? '7 ночей' : n + ' ночі';
 
 type Props = {
-  day:string; journal?:boolean; disabled?:boolean; onAsk:(prompt:string)=>void;
+  day:string; journal?:boolean; disabled?:boolean; composing?:boolean; onAsk:(prompt:string)=>void;
   onDayChange?:(day:string)=>void;
 };
 
-export function ChatStarterDeck({day, journal = false, disabled = false, onAsk, onDayChange}:Props) {
+export function ChatStarterDeck({day, journal = false, disabled = false, composing = false, onAsk, onDayChange}:Props) {
   const [hello, setHello] = useState(greeting);
+  const [today, setToday] = useState(todayKyiv);
   const [index, setIndex] = useState(0);
   const [duration, setDuration] = useState(1);
   const nights = isoDate(addDays(day, duration)) ? duration : 1;
-  const checkout = addDays(day, nights).split('-').reverse().join('.');
+  const end = addDays(day, nights);
+  const checkout = end.split('-').reverse().join('.');
+  const year = today.slice(0,4);
+  const availability = stayDate(day, year) + ' → ' + stayDate(end, year);
   const showFilters = !journal && onDayChange;
   const drag = useRef<{id:number; x:number; y:number} | null>(null);
   const dragged = useRef(false);
-  const label = shortDate.format(new Date(day + 'T00:00:00Z'));
+  const label = shortDate.format(new Date(day + 'T00:00:00Z')) + (day.startsWith(year) ? '' : ' ' + day.slice(0,4));
   const date = day.split('-').reverse().join('.');
   const cards = journal ? [
     {icon:paths.month, title:'За місяць', subtitle:'Підсумки журналу', prompt:'Покажи підсумки журналу за цей місяць.'},
@@ -60,7 +70,7 @@ export function ChatStarterDeck({day, journal = false, disabled = false, onAsk, 
     {icon:paths.payment, title:'Завдатки', subtitle:'Записи за цей місяць', prompt:'Скільки записів про завдатки цього місяця?'},
   ] : [
     {icon:paths.bed, title:'Вільні номери',
-      subtitle:'На ' + (nights === 1 ? 'одну ніч' : nightsLabel(nights)) + ' з ' + label,
+      subtitle:nights === 1 ? 'На одну ніч з ' + label : availability,
       prompt:nights === 1 ? 'Які номери вільні на одну ніч з ' + date + '?' : 'Які номери вільні з ' + date + ' до ' + checkout + '?' },
     {icon:paths.guests, title:'Хто проживає', subtitle:'Гості на ' + label, prompt:'Покажи всі бронювання на ' + day},
     {icon:paths.movements, title:'Заїзди й виїзди', subtitle:'План на ' + label, prompt:'Покажи заїзди й виїзди на ' + date + '.'},
@@ -78,13 +88,18 @@ export function ChatStarterDeck({day, journal = false, disabled = false, onAsk, 
     if (!disabled) setIndex(i => (i + delta + cards.length) % cards.length);
   };
   useEffect(() => {
-    const update = () => setHello(greeting());
+    const update = () => { setHello(greeting()); setToday(todayKyiv()); };
     update();
     document.addEventListener('visibilitychange', update);
     const timer = window.setInterval(update, 60_000);
     return () => { document.removeEventListener('visibilitychange', update); window.clearInterval(timer); };
-  }, [day]);
+  }, []);
 
+  // Keep the selected duration and deck position while a message is being edited.
+  if (composing) return <div className={css.welcome} data-composing="true">
+    <Glint/>
+    <h2><span suppressHydrationWarning>{hello}</span><span>{journal ? 'Що підсумувати?' : 'Чим допомогти?'}</span></h2>
+  </div>;
   return <div className={css.welcome}>
     <Glint/>
     <h2><span suppressHydrationWarning>{hello}</span><span>{journal ? 'Що підсумувати?' : 'Чим допомогти?'}</span></h2>
@@ -94,7 +109,7 @@ export function ChatStarterDeck({day, journal = false, disabled = false, onAsk, 
       </button>
       <label title={date}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={paths.month}/></svg>
-        {label}
+        <span suppressHydrationWarning>{day === today ? 'Сьогодні, ' + stayDate(day, year) : label}</span>
         <input aria-label="Обрана дата" type="date" min="2020-01-01" max="2099-12-31" disabled={disabled}
           value={day} onChange={e => {
             const value = e.target.value;
@@ -138,10 +153,10 @@ export function ChatStarterDeck({day, journal = false, disabled = false, onAsk, 
       <button type="button" className={css.next} disabled={disabled} title="Наступна підказка"
         aria-label={'Наступна підказка. Зараз ' + (index+1) + ' з ' + cards.length} onClick={() => move(1)}>
         <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m7 4 6 6-6 6"/></svg>
+        <span className={css.dots} aria-hidden="true">
+          {cards.map((item,i) => <i key={item.title} data-active={i===index}/>)}
+        </span>
       </button>
-    </div>
-    <div className={css.dots} aria-hidden="true">
-      {cards.map((item,i) => <i key={item.title} data-active={i===index}/>)}
     </div>
     {showFilters && <div className={css.nights} data-active={index === 0} role="group" aria-label="Тривалість пошуку вільних номерів">
       <span>Вільні номери на</span>

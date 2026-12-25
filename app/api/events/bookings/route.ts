@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (to) query = query.lte('event_date', to);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   const rows = (data || []) as EventBookingRow[];
 
@@ -115,7 +115,7 @@ export async function POST(req: Request) {
   if (staff.role === 'superadmin') row.price_total = num(body.price_total);
 
   const { data, error } = await supabase.from('event_bookings').insert(row).select().single();
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   if (data?.status === 'confirmed') {
     await notifyStaffActivity('Нову подію підтверджено', 'events', 'event:' + data.id + ':create', { day: data.event_date }).catch(() => {});

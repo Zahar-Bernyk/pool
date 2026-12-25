@@ -57,7 +57,7 @@ function stays(){
     assert.equal(id,'@/lib/ops/types');
     return types;
   });
-  const {selectNights,stayNights,nightSpans,nightLabel,guestsFrom,missingMonths,checkStay}=stay;
+  const {selectNights,stayNights,nightSpans,timelineRuns,stayDates,nightLabel,guestsFrom,missingMonths,checkStay}=stay;
   const dates={check_in:'2026-12-31',check_out:'2027-01-02'};
   assert.deepEqual(selectNights('2026-12-31','2027-01-01'),dates);
   assert.deepEqual(selectNights('2027-01-01','2026-12-31'),dates);
@@ -83,6 +83,16 @@ function stays(){
       [{...stayRow,room:24}],[stayRow,{...stayRow,id:'overlap'}]]) {
     assert.deepEqual(nightSpans([one,boundary,one]),['single','single','single'],'Never merge on guest name');
   }
+  const two=['2026-12-30','2026-12-31'];
+  const across=[{...stayRow,check_in:'2026-12-24'}];
+  assert.deepEqual(timelineRuns(two,[across,across]),[
+    {span:'start',length:2,before:true,after:false},{span:'end',length:0,before:false,after:true},
+  ],'Expose both clipped edges without duplicating the guest');
+  const leaving=[{...stayRow,check_in:two[0],check_out:two[1]}];
+  const arriving=[{...stayRow,id:'other',check_in:two[1],check_out:'2027-01-01'}];
+  assert.deepEqual(timelineRuns(two,[leaving,arriving]).map(run=>[run.length,run.before,run.after]),
+    [[1,false,false],[1,false,false]],'Same-day departures and arrivals are separate');
+  assert.equal(stayDates('2026-12-31','2027-01-03'),'31.12.26 → 03.01.27');
   const preview=(entries,patch={},guests=['Галина Тестова'],complete=true)=>
     checkStay({rooms,entries},{...change,...patch},guests,complete);
   assert.equal(preview([{...stayRow,check_out:dates.check_in},{...stayRow,check_in:dates.check_out}]).reason,'');
@@ -176,6 +186,7 @@ async function checkDialogs(){
     check(modal.querySelector('select')?.value==='43','Selected room changed');
     check(dates.join('/')===start+'/'+end,'Wrong stay '+dates.join('/')+' expected '+start+'/'+end);
     check(modal.scrollWidth<=modal.clientWidth+1,'Booking dialog overflows horizontally');
+    check(modal.querySelector('.staySummary strong')?.textContent.includes('43'),'Missing selected room in confirmation');
   };
   status=200;
   saves.length=0;
@@ -201,6 +212,9 @@ async function checkDialogs(){
   const night=day=>find('.day[data-room="23"][data-day="2026-12-'+day+'"]');
   check(night(14).dataset.span==='start'&&night(16).dataset.span==='middle'&&night(19).dataset.span==='end','Stay should be clipped to the visible week');
   check(!find(cell(16)).dataset.span,'Empty nights should not be joined');
+  check(night(19).dataset.after==='true','A stay extending past the last visible night needs an edge');
+  const label=night(14).parentElement.querySelector('.stayCaption');
+  check(label?.textContent.includes(guest)&&!night(16).parentElement.querySelector('.stayCaption'),'One readable label per stay');
   const initialReads=reads;
   await click(freeRoom());
   verifyRange('2026-12-16','2026-12-17');
@@ -222,7 +236,7 @@ async function checkDialogs(){
     await click('button[aria-label="Вибрати 17.12.2026"]');
     check(find('input[aria-label="Обрана дата"]').value==='2026-12-17','Header date selection failed');
     await click('button[aria-label="Вибрати 16.12.2026"]');
-    const drag=async(start,end)=>{
+    const drag=async(start,end,cancel=false)=>{
       const from=find(cell(start)),to=find(cell(end));
       function pointer(target,type,relatedTarget=null){
         const rect=target.getBoundingClientRect();
@@ -236,11 +250,19 @@ async function checkDialogs(){
       pointer(to,'pointerover',from);
       pointer(to,'pointermove');
       await until(()=>to.dataset.range,'Last night is not highlighted');
+      if(cancel){
+        window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+        pointer(to,'pointerup');
+        await wait();
+        check(!find(change)?.open&&!find('[data-range]'),'Cancelled selection should not open a draft');
+        return;
+      }
       pointer(to,'pointerup');
       await until(()=>find(change)?.open,'Dragging did not open a booking draft');
       verifyRange('2026-12-16','2026-12-19');
       await click(close);
     };
+    await drag(16,18,true);
     await drag(16,18);
     await drag(18,16);
   }
@@ -285,8 +307,8 @@ function browser(output){
         '@/app/admin/desk/ChatStarterDeck':{ChatStarterDeck:()=>null}};
       const require=id=>{if(!modules[id])throw Error('Missing fixture module '+id);return modules[id]};`);
     for(const [name,file] of [['@/lib/ops/types','../../lib/ops/types.ts'],['./ops-requests','ops-requests.ts'],
-      ['./ops-batch','ops-batch.tsx'],['./ops-mobile-calendar','ops-mobile-calendar.tsx'],
-      ['./stay','stay.ts'],['./StayFields','StayFields.tsx'],['./ops-board','ops-board.tsx']]){
+      ['./ops-batch','ops-batch.tsx'],['./stay','stay.ts'],['./ops-mobile-calendar','ops-mobile-calendar.tsx'],
+      ['./StayFields','StayFields.tsx'],['./ops-board','ops-board.tsx']]){
       scripts.push(`(function(exports){${compile(file)}})(modules['${name}']={});`);
     }
     scripts.push(`if(location.pathname==='/check'||${Boolean(output)}){

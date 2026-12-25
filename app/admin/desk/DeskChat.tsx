@@ -38,8 +38,9 @@ const date = (day: string) => day.split('-').reverse().join('.');
 const range = (start: string, end: string) => start === end ? date(start) : date(start) + ' → ' + date(end);
 const titles = { availability:'Вільні номери', bookings:'Бронювання', arrivals:'Заїзди', departures:'Виїзди', movements:'Заїзди й виїзди' };
 
-function RoomResults({widget, onCalendar}: {widget: Widget; onCalendar: ChatProps['onCalendar']}) {
-  const [limit, setLimit] = useState(4);
+function RoomResults({widget, onCalendar, expanded, toggle}: {
+  widget: Widget; onCalendar: ChatProps['onCalendar']; expanded: boolean; toggle: () => void;
+}) {
   const {hotel, kind, start, end, items, total} = widget;
   const free = kind === 'availability';
   const dates = range(start, free ? end : addDays(end,-1));
@@ -50,7 +51,7 @@ function RoomResults({widget, onCalendar}: {widget: Widget; onCalendar: ChatProp
     </div>
     {!items.length && <p>{free ? 'На ці дати немає вільних номерів за запитом.' : 'За цим запитом записів немає.'}</p>}
     {!!items.length && <div className={css.roomList} data-free={free}>
-      {items.slice(0, limit).map((item, i) => {
+      {(expanded ? items : items.slice(0, 4)).map((item, i) => {
         const departure = item.kind === 'departure';
         const label = departure ? 'Виїзд' : item.kind === 'arrival' ? 'Заїзд' : '';
         // The checkout date may already show a different guest.
@@ -69,8 +70,8 @@ function RoomResults({widget, onCalendar}: {widget: Widget; onCalendar: ChatProp
       })}
     </div>}
     <div className={css.actions}>
-      {items.length > 4 && <button onClick={() => setLimit(limit === 4 ? items.length : 4)}>
-        {limit === 4 ? 'Ще ' + (items.length - 4) : 'Згорнути'}
+      {items.length > 4 && <button aria-expanded={expanded} onClick={toggle}>
+        {expanded ? 'Згорнути' : 'Ще ' + (items.length - 4)}
       </button>}
       <button onClick={() => onCalendar(hotel, start)}>Відкрити шахматку</button>
     </div>
@@ -93,7 +94,7 @@ function Preview({proposal}: {proposal: Proposal}) {
 type Turn = Answer & { id: string; prompt: string; day: string; outcome?: string };
 type Busy = 'photo' | 'ask' | 'save' | 'plan';
 
-export type ChatHistory = { hotel: Hotel; journal: boolean; turns: Turn[]; text: string; group: boolean };
+export type ChatHistory = { hotel: Hotel; journal: boolean; turns: Turn[]; text: string; group: boolean; scrollTop?: number; expandedRooms?: string[] };
 
 export function DeskChat(props: ChatProps) {
   return <Conversation key={props.hotel} {...props}/>;
@@ -103,6 +104,9 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   const initial = historyRef?.current?.hotel === hotel ? historyRef.current : null;
   const [journal, setJournal] = useState(initial?.journal ?? false);
   const [turns, setTurns] = useState<Turn[]>(initial?.turns ?? []);
+  // Restore the same list height before applying the saved scroll position.
+  const [expandedRooms, setExpandedRooms] = useState<string[]>(initial?.expandedRooms ?? []);
+  const [starter, setStarter] = useState(0);
   const [text, setText] = useState(initial?.text ?? '');
   const [photo, setPhoto] = useState('');
   const [group, setGroup] = useState(initial?.group ?? false);
@@ -111,6 +115,8 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState('');
   const [calendar, setCalendar] = useState<Calendar | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const restoreScroll = useRef(initial?.scrollTop);
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -119,15 +125,17 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   const last = turns.at(-1);
   const draft = last && !last.outcome && (last.proposal || last.plan) ? last : undefined;
   const locked = !!busy || recording || !!draft;
-  const showStarter = !turns.length && busy !== 'ask' && !recording && !photo && !group && !text.trim();
+  const welcome = !turns.length && busy !== 'ask' && !recording && !photo && !group;
+  const showStarter = welcome && !text.trim();
   const mode = requestMode(text.trim(), journal, !!photo, group);
   const tooLong = text.trim().length > mode.limit;
 
   // Return from a room without losing the conversation. No audio, images or
   // guest data go to localStorage, URLs or browser history.
   useEffect(() => {
-    if (historyRef) historyRef.current = { hotel, journal, turns, text, group };
-  }, [historyRef, hotel, journal, turns, text, group]);
+    if (historyRef) historyRef.current = { hotel, journal, turns, text, group, expandedRooms,
+      scrollTop: turns.length ? (restoreScroll.current ?? thread.current?.scrollTop) : undefined };
+  }, [historyRef, hotel, journal, turns, text, group, expandedRooms]);
 
   useEffect(() => {
     const hide = () => { if (document.hidden) setRecording(false); };
@@ -150,23 +158,52 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
 
   useEffect(() => {
     const field = input.current;
-    if (field) {
+    if (field && !window.CSS?.supports('field-sizing', 'content')) {
       field.style.height = 'auto';
       field.style.height = field.scrollHeight + 'px';
     }
   }, [text, recording, draft]);
 
+  // Some mobile browsers resize only visualViewport when the keyboard opens.
+  // Shrink the pane itself so the composer stays visible without jumping to a newer message.
+  useEffect(() => {
+    const pane = section.current;
+    const viewport = window.visualViewport;
+    if (!pane || !viewport) return;
+    const fit = () => {
+      if (viewport.scale !== 1 || document.documentElement.clientHeight - viewport.height < 110) {
+        pane.style.removeProperty('--chat-visible');
+        return;
+      }
+      const room = viewport.height + viewport.offsetTop - pane.getBoundingClientRect().top;
+      pane.style.setProperty('--chat-visible', Math.max(192, Math.floor(room)) + 'px');
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+    };
+  }, [aiEnabled]);
+
+  const waiting = busy === 'ask';
   useEffect(() => {
     const box = thread.current;
     const end = box?.lastElementChild;
-    if (box && end) {
+    if (!box || !end) return;
+    if (restoreScroll.current !== undefined) {
+      box.scrollTop = restoreScroll.current;
+      restoreScroll.current = undefined;
+    } else if (turns.length || waiting) {
       box.scrollTop = Math.min(box.scrollHeight, box.scrollTop + end.getBoundingClientRect().top - box.getBoundingClientRect().top - 12);
     }
-  }, [turns, busy]);
+  }, [turns, waiting]);
 
   function reset() {
     if (locked || ((text || photo) && !window.confirm('Прибрати ненадіслане повідомлення?'))) return false;
     if (historyRef) historyRef.current = null;
+    setExpandedRooms([]); setStarter(value => value + 1);
     setTurns([]); setText(''); setError(''); setPhoto(''); setGroup(false); setMenuOpen(false);
     return true;
   }
@@ -247,7 +284,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
     </div>
   </section>;
 
-  return <section className={css.chat} aria-label="Помічник адміністратора">
+  return <section ref={section} className={css.chat} aria-label="Помічник адміністратора">
     <header className={css.toolbar}>
       <div className={css.scope}>
         <select value={journal ? 'journal' : hotel} disabled={locked} aria-label="Готель або журнал" onChange={e => {
@@ -272,8 +309,10 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
       </label>}
       <button className={css.circle} aria-label="Новий чат" title="Новий чат" disabled={locked} onClick={reset}><Icon name="new"/></button>
     </header>
-    <div className={css.thread} ref={thread} role="log" aria-label="Повідомлення">
-      {showStarter && <ChatStarterDeck key={journal ? 'journal' : hotel} day={day} journal={journal} disabled={locked}
+    <div className={css.thread} ref={thread} role="log" aria-label="Повідомлення" onScroll={event => {
+      if (turns.length && historyRef?.current?.hotel === hotel) historyRef.current.scrollTop = event.currentTarget.scrollTop;
+    }}>
+      {welcome && <ChatStarterDeck key={(journal ? 'journal' : hotel) + starter} day={day} journal={journal} disabled={locked} composing={!showStarter}
         onDayChange={value => onContextChange(hotel, value)} onAsk={send}/>}
       {!turns.length && busy !== 'ask' && !recording && (photo || group) && <div className={css.empty}>
         <span className={css.importMark}><Icon name={photo ? 'photo' : 'people'} size={27}/></span>
@@ -282,7 +321,9 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
       </div>}
       {turns.map(turn => <article key={turn.id} className={css.turn}>
         <p className={css.bubble}>{turn.prompt}</p>
-        {turn.widget ? <RoomResults widget={turn.widget} onCalendar={onCalendar}/> :
+        {turn.widget ? <RoomResults widget={turn.widget} onCalendar={onCalendar}
+          expanded={expandedRooms.includes(turn.id)}
+          toggle={() => setExpandedRooms(ids => ids.includes(turn.id) ? ids.filter(id => id !== turn.id) : [...ids, turn.id])}/> :
           <p className={css.reply}>{turn.message}</p>}
         {(turn.proposal || turn.plan) && <div className={css.card}>
           <small>{hotelNames[hotel]} · {turn.outcome || 'Чернетка'}</small>
@@ -328,10 +369,10 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
               </div>}
               <input ref={picker} type="file" accept="image/*" hidden onChange={e => {attach(e.target.files?.[0]); e.target.value = '';}}/>
             </div>}
-            <textarea aria-label="Повідомлення" aria-keyshortcuts="Control+Enter Meta+Enter" rows={1} disabled={locked} value={text} onChange={e => setText(e.target.value)}
-              placeholder={journal ? 'Запитайте про журнал' : photo ? 'Додайте уточнення' : group ? 'Вставте список гостей і дати' : 'Запитайте про номери'}
+            <textarea aria-label="Повідомлення" aria-keyshortcuts="Control+Enter Meta+Enter" rows={1} readOnly={locked} aria-busy={locked} value={text} onChange={e => setText(e.target.value)}
+              placeholder={journal ? 'Про журнал…' : photo ? 'Уточнення…' : group ? 'Список гостей' : 'Запитайте…'}
               onKeyDown={e => {
-                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                if (locked || e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
                 if (e.ctrlKey || e.metaKey || (!group && !photo && window.matchMedia('(pointer:fine)').matches)) {
                   e.preventDefault(); send(text);
                 }

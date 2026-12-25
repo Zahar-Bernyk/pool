@@ -208,7 +208,7 @@ export async function createRoomBooking(
       return { ok: false, error: 'CLOSED', message: 'Бронювання на сайті тимчасово призупинено' };
     }
     if (m.includes('ROOM_TAKEN') || m.includes('ROOM_CLOSED')) continue;
-    return { ok: false, error: 'DB', message: error.message || 'DB error' };
+    return { ok: false, error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' };
   }
 
   return { ok: false, error: 'ROOM_TAKEN', message: 'На обрані дати немає вільних номерів цієї категорії.' };

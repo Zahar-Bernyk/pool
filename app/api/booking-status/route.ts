@@ -40,6 +40,6 @@ export async function POST(req: Request) {
     .update({ bookings_open: open, closed_note: note, updated_at: new Date().toISOString() })
     .eq('id', 1);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true, open });
 }

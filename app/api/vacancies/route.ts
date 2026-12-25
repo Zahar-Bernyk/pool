@@ -54,7 +54,7 @@ export async function POST(req: Request) {
   });
 
   if (error) {
-    return NextResponse.json({ ok: false, error: 'DB', message: error.message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
 }
@@ -70,7 +70,7 @@ export async function GET() {
     .select('*')
     .order('created_at', { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ applications: data });
 }
 
@@ -85,6 +85,6 @@ export async function DELETE(req: Request) {
 
   const supabase = createAdminClient();
   const { error } = await supabase.from('job_applications').delete().eq('id', id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

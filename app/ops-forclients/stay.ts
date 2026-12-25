@@ -24,6 +24,30 @@ export function nightSpans(nights:Entry[][]) {
   });
 }
 
+// The label belongs to the first visible cell. Continue an edge only when
+// this exact record occupies a night beyond the displayed calendar.
+export function timelineRuns(days:string[],nights:Entry[][]) {
+  const spans=nightSpans(nights);
+  const runs=spans.map((span,index)=>{
+    const entry=nights[index].length===1?nights[index][0]:undefined;
+    const before=Boolean(entry&&index===0&&entry.check_in<days[index]);
+    const after=Boolean(entry&&index===days.length-1&&entry.check_out>addDays(days[index],1));
+    return {span,before,after,length:span==='single'||span==='start'?1:0};
+  });
+  let first=0;
+  for(let index=0;index<runs.length;index++){
+    const run=runs[index];
+    if(run.span==='start')first=index;
+    if(run.span==='end')runs[first].length=index-first+1;
+  }
+  return runs;
+}
+
+export function stayDates(start:string,end:string) {
+  const short=(d:string)=>d.slice(-2)+'.'+d.slice(5,7)+(start.slice(0,4)===end.slice(0,4)?'':'.'+d.slice(2,4));
+  return short(start)+' → '+short(end);
+}
+
 export const guestsFrom=(names:string)=>names.split(/\r?\n/).map(n=>n.trim()).filter(Boolean);
 const key=(name:string)=>name.trim().toLocaleLowerCase('uk');
 const shortDay=(day:string)=>day.slice(8)+'.'+day.slice(5,7);

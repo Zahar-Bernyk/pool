@@ -31,7 +31,7 @@ export async function GET() {
     .select('*')
     .order('start_date', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ closures: data || [] });
 }
 
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
     .from('pool_closures')
     .insert({ start_date: start, end_date: end, note, weekdays });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
 
@@ -75,6 +75,6 @@ export async function DELETE(req: Request) {
 
   const supabase = createAdminClient();
   const { error } = await supabase.from('pool_closures').delete().eq('id', id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

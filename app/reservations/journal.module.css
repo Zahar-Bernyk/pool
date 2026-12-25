@@ -9,7 +9,7 @@
   --j-line:#e9edf5;
   --j-overlay:#ffffffed;
   --j-ink:#111621;
-  --j-accent:#315aff;
+  --j-accent:#254fda;
   --j-tint:#e7eeff;
   --j-pill:#111621;
   --j-on-pill:white;
@@ -17,7 +17,7 @@
   --j-amber:#984a0a;
   --j-purple:#7247b9;
   --j-red:#b03244;
-  --j-shadow:0 2px 5px #15284c04;
+  --j-shadow:0 2px 5px #15284c05;
   color-scheme:light;
   min-height:100dvh;
   min-width:0;
@@ -58,6 +58,11 @@
 }
 .shell[data-embedded=true] {padding-block:6px 80px}
 .shell[data-workspace=true] {
+  /* Let the top of the journal continue the desk background. */
+  background:transparent;
+  --j-surface:var(--surface);--j-soft:var(--soft);--j-ink:var(--ink);
+  --j-sub:var(--muted);--j-border:var(--line);
+  --j-green:var(--pine);--j-amber:var(--rust);--j-tint:var(--tint);
   min-height:var(--desk-height,100dvh);
   padding:20px max(var(--pad,16px),calc((100% - 1240px)/2)) 40px;
 }
@@ -91,14 +96,14 @@
 .actions {gap:8px}
 .dim,.eyebrow,.row small,.event small,.panelHead small,.clientPicker small {color:var(--j-sub)}
 .eyebrow {margin:0 0 6px;font-size:13px;font-weight:540;letter-spacing:-.005em}
-.shell .primary,.center .primary,.shell .ghost,.shell .add,.shell .more,.shell .tune,
+.shell .primary,.center .primary,.shell .ghost,.center .ghost,.shell .add,.shell .more,.shell .tune,.shell .clearSearch,
 .shell .activeFilters button,.shell .shortcuts button,.shell .tabs button {
   display:inline-flex;align-items:center;justify-content:center;
   min-height:44px;min-width:0;border-radius:28px;gap:7px;
   padding:9px 15px;
-  font-size:14px;font-weight:570;letter-spacing:-.012em;text-align:center;
+  font-size:14px;font-weight:570;letter-spacing:-.012em;text-align:center;text-decoration:none;
 }
-.shell .ghost,.shell .more,.shell .shortcuts button,.searchBar form,.tabs,.kindSelect,.inlineChoice {
+.shell .ghost,.center .ghost,.shell .more,.shell .shortcuts button,.searchBar form,.tabs,.kindSelect,.inlineChoice {
   border:1px solid var(--j-border);background-color:var(--j-surface);box-shadow:var(--j-shadow);
 }
 .shell .primary,.center .primary,.shell .shortcuts .bookNow {
@@ -121,7 +126,11 @@
   color:var(--j-ink);background:transparent;
   width:100%;min-width:0;margin:0;border:0;padding:10px 0;outline:none!important;
 }
-.searchBar input::placeholder {color:var(--j-sub);opacity:.9}
+.searchBar input::placeholder {color:var(--j-sub);opacity:.94}
+.searchBar input::-webkit-search-cancel-button {display:none}
+.shell .clearSearch {flex:none;padding:0;width:44px;color:var(--j-sub);margin-inline:-6px}
+.clearSearch svg {width:17px;height:17px}
+.searchBar form:has(.clearSearch) {gap:4px}
 .shell .tune,.shell .more {width:44px;flex:none;padding:0}
 .shell .tune[aria-pressed=true] {color:var(--j-accent);background:var(--j-tint)}
 .shell .add,.shell .more {min-height:48px;flex:none}
@@ -144,12 +153,13 @@
 .activeFilters {padding-top:10px;gap:6px}
 .shell .activeFilters button {color:var(--j-accent);background:var(--j-tint);padding-inline:13px;overflow-wrap:anywhere}
 .activeFilters svg {width:15px}
+.shell .activeFilters .clearAll {background:transparent;color:var(--j-sub);text-decoration:underline;text-underline-offset:3px}
 
 /* Keep the date and filters anchored while the list refreshes. */
 .panel {scroll-margin-top:12px;margin-top:21px;min-width:0}
 .panelHead {padding:0 1px 14px;position:relative}
 .panelHead>div:first-child {display:flex;flex-direction:column;gap:3px;min-width:0}
-.panelHead h2 {font-size:clamp(22px,5.8vw,28px)}
+.panelHead h2 {font-size:clamp(22px,5.8vw,27px)}
 .panelHead small {font-size:13px;line-height:1.25;letter-spacing:-.01em}
 .kindSelect,.inlineChoice {
   min-width:0;max-width:50%;min-height:44px;
@@ -180,7 +190,9 @@
 .shell .groupToggle,.shell .entry,.shell .reveal {
   display:flex;align-items:center;text-align:left;width:100%;min-width:0;
 }
-.shell .groupToggle {font-size:17px;letter-spacing:-.022em;font-weight:620;min-height:58px;gap:9px;padding:12px 16px}
+.shell .groupToggle {
+  background:color-mix(in srgb,var(--tone) 4%,var(--j-surface));
+  font-size:17px;letter-spacing:-.022em;font-weight:620;min-height:54px;gap:9px;padding:10px 16px}
 .symbol {display:flex;color:var(--tone)}
 .symbol svg {width:21px;height:21px}
 .groupToggle>span,.unit {
@@ -197,8 +209,8 @@
 .arrow svg,.groupToggle>svg {width:15px;height:15px}
 .groupToggle[aria-expanded=true]>svg {transform:rotate(90deg)}
 .shell .entry {
-  --gutter:16px;--gap:12px;--unit:44px;
-  position:relative;min-height:74px;gap:var(--gap);padding:12px var(--gutter);
+  --gutter:16px;--gap:12px;--unit:42px;
+  position:relative;min-height:68px;gap:var(--gap);padding:10px var(--gutter);
 }
 .entry+.entry::before,.block .entry:first-child::before {
   content:"";position:absolute;top:0;right:var(--gutter);left:var(--gutter);
@@ -211,13 +223,18 @@
 }
 .description {display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
 .description strong,.row strong {font-size:16px;letter-spacing:-.018em;line-height:1.3;font-weight:600}
-.description>span {font-size:13.5px;line-height:1.48;color:var(--j-sub)}
+.metadata {
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;
+  font-size:13.5px;line-height:1.42;color:var(--j-sub);
+}
+.metadata>span {min-width:0}
+.metadata b {font-weight:580;color:var(--j-ink);font-variant-numeric:tabular-nums;max-width:100%}
 .description>span:empty {display:none}
 .status {
   display:inline-block;vertical-align:baseline;max-width:100%;overflow-wrap:anywhere;
-  font:560 12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  font-size:12.5px;font-style:normal;font-weight:600;line-height:1.5;
   color:var(--j-sub);background:var(--j-soft);padding:1px 8px;border-radius:16px;
-  background:color-mix(in srgb,currentColor 10%,var(--j-surface));
+  background:color-mix(in srgb,currentColor 9%,var(--j-surface));
 }
 .status[data-status=active],.status[data-status=confirmed] {color:var(--j-green)}
 .status[data-status=tentative] {color:var(--j-amber)}
@@ -310,19 +327,28 @@
 .shell :is(.entry,.row,.groupToggle,.reveal):focus-visible {outline-offset:-3px}
 .shell :is(.entry,.row,.groupToggle,.reveal,.more):active {background:var(--j-tint)}
 @media (hover:hover) {
-  .shell :is(.menu a,.menu button,.entry,.row,.reveal,.groupToggle,.more,.ghost,.tune):not(:disabled):hover,
+  .shell :is(.menu a,.menu button,.entry,.row,.reveal,.groupToggle,.more,.ghost,.tune,.clearSearch,.clearAll):not(:disabled):hover,
   .shell :is(.tabs,.shortcuts) button[aria-pressed=false]:hover {background:var(--j-soft)}
   .shell :is(.bookNow,.primary):not(:disabled):hover,.center .primary:not(:disabled):hover {background:#2449e8}
 }
 
 /* Container widths follow the content area, including iPad split view. */
+@container journal (min-width:600px) {
+  .agenda {grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .block:only-child {grid-column:1/-1}
+  .panelHead>div:first-child {flex-direction:row;align-items:baseline;gap:10px}
+}
+@container journal (min-width:600px) and (max-width:735px) {
+  .agenda {gap:12px}
+  .shell .block .entry {--gutter:12px;--gap:9px;--unit:38px}
+  .block .metadata {font-size:13px}
+  .shell .groupToggle {padding-inline:12px}
+}
 @container journal (min-width:680px) {
   .shell .tools {grid-column:1;grid-row:2}
   .shell .searchBar {grid-column:2;grid-row:2;margin-bottom:0}
   .shell:not(:has(>.top)) :is(.searchBar,.tools) {grid-row:1}
-  .panelHead>div:first-child {flex-direction:row;align-items:baseline;gap:10px}
-  .agenda {grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-  .block:only-child {grid-column:1/-1}
+  .panel>.entry .metadata .status {margin-left:auto}
   .panel>.entry .description:has(>span:not(:empty)) {grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px;align-items:center}
 }
 @container journal (min-width:745px) {
@@ -333,8 +359,8 @@
 }
 @container journal (min-width:1050px) {
   .agenda:has(>.block:nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr))}
-  .shell .entry {--gutter:18px;--gap:14px;min-height:80px}
-  .description>span {font-size:14px}
+  .shell .entry {--gutter:18px;--gap:14px;min-height:72px}
+  .metadata {font-size:14px}
   .description strong {font-size:17px}
   .shell .groupToggle {padding:15px 18px;font-size:18px}
 }
@@ -344,9 +370,9 @@
   .tools,.searchBar {gap:8px}
   .shell .tabs button {font-size:14px}
   .shell .row {padding:13px;gap:8px}
-  .shell .entry {--gutter:14px;--gap:11px;--unit:40px}
+  .shell .entry {--gutter:14px;--gap:11px;--unit:40px;min-height:64px}
   .shell .groupToggle {padding-inline:14px}
-  .description>span {font-size:13px}
+  .metadata {font-size:13px}
 }
 @container journal (max-width:340px) {
   .shell .tabs button {font-size:13px;padding-inline:1px}
@@ -355,6 +381,8 @@
   .bookNow svg:last-child {display:none}
   .shell .entry {--gutter:12px;--gap:9px;--unit:36px}
   .panelHead h2 {font-size:20px}
+  .searchBar form:has(.clearSearch)>svg {display:none}
+  .searchBar form:has(.clearSearch) {padding-left:10px}
 }
 @media (min-width:680px) {
   .shell {grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);column-gap:16px}
@@ -372,6 +400,10 @@
   }
   .dialog .actions {gap:6px}
   .form .actions button {flex:auto}
+}
+@media (prefers-contrast:more) {
+  .shell .status,.shell .unit {outline:1px solid currentColor}
+  .shell .metadata,.shell .dim,.shell .panelHead small {color:var(--j-ink)}
 }
 @media (max-width:430px) {
   .facts,.two {grid-template-columns:minmax(0,1fr);gap:10px}

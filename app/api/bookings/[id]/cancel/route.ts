@@ -18,7 +18,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
     .eq('status', 'active')
     .select('id,manual,paid,date').maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   if (data?.manual || data?.paid) {
     await notifyStaffActivity('Бронювання басейну скасовано', 'pool', 'pool:' + data.id + ':cancel', { day: data.date }).catch(() => {});
   }
