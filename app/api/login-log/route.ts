@@ -16,6 +16,6 @@ export async function GET() {
     .order('logged_in_at', { ascending: false })
     .limit(200);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ log: data });
 }

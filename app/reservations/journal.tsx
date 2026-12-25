@@ -140,6 +140,7 @@ function Icon({name}:{name:'plus'|'search'|'more'|'tune'|'arrow'|'archive'|'cale
   };
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name==='more'?3.5:1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={lines[name]}/></svg>;
 }
+const fullDay=new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'long',timeZone:'Europe/Kyiv'});
 const compactDate=new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'short',timeZone:'Europe/Kyiv'});
 const shortDay=(s:string)=>compactDate.format(new Date(s+'T12:00:00Z'));
 const months=new Intl.DateTimeFormat('uk-UA',{month:'long',year:'numeric',timeZone:'Europe/Kyiv'});
@@ -163,25 +164,42 @@ function RecordSummary({row,onClick,today,grouped=false}:{row:RecordRow;onClick:
   const dates=grouped?(isStay&&row.end_date===today?'з '+shortDay(row.start_date):
     isStay&&row.end_date?'до '+shortDay(row.end_date):row.end_date&&row.end_date!==row.start_date?dateRange(row):''):
     today?dateRange(row):fmtDay(row.start_date);
-  const details=[detail,dates,!grouped&&row.code,row.total_minor!=null?money(row.total_minor):''].filter(Boolean).join(' · ');
+  const details=[detail,dates,!grouped&&row.code].filter(Boolean).join(' · ');
   const showStatus=status&&(!grouped||row.status!=='active');
   return <button className={css.entry} onClick={onClick}>
     <span className={css.unit}>{room?<span aria-label={'Номер '+room}>{room}</span>:<Icon name={glyph}/>}</span>
     <span className={css.description}>
       <strong>{label}</strong>
-      <span>{details}{showStatus&&details&&' '}{showStatus&&<em className={css.status} data-status={row.status}>{status}</em>}</span>
+      <span className={css.metadata}>
+        {details&&<span>{details}</span>}
+        {row.total_minor!=null&&<b>{money(row.total_minor)}</b>}
+        {showStatus&&<em className={css.status} data-status={row.status}>{status}</em>}
+      </span>
     </span>
     <span className={css.arrow}><Icon name="arrow"/></span>
   </button>;
 }
 
-function TodayList({rows,today,expand,open,embedded}:{rows:Row[];today:string;expand:boolean;open:(target:Target)=>void;embedded:boolean}) {
-  const groups=useMemo(()=>makeAgenda(rows.filter((r):r is RecordRow=>'start_date' in r),today),[rows,today]);
+function TodayList({groups,today,expand,open,embedded}:{groups:ReturnType<typeof makeAgenda>;today:string;expand:boolean;open:(target:Target)=>void;embedded:boolean}) {
   const [overrides,setOverrides]=useState<Record<string,boolean>>({});
   const [long,setLong]=useState<Record<string,boolean>>({});
-  return <div className={css.agenda}>{groups.map(({key,items})=>{
+  const [compact,setCompact]=useState(false);
+  const agenda=useRef<HTMLDivElement>(null);
+  // A long departure list must not push today's arrivals far below the first screen.
+  // Measure the available content width, including split view and the desk sidebar.
+  useEffect(()=>{
+    if(!agenda.current||typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(([entry])=>{
+      const width=entry.contentRect.width;
+      if(width>0)setCompact(width<600);
+    });
+    observer.observe(agenda.current);
+    return()=>observer.disconnect();
+  },[]);
+  const limit=compact&&groups.length>1?3:5;
+  return <div ref={agenda} className={css.agenda}>{groups.map(({key,items})=>{
     const expanded=overrides[key]??(expand||groups.length===1||!['stay','pool'].includes(key));
-    const visible=long[key]||expand?items:items.slice(0,5);
+    const visible=long[key]||expand?items:items.slice(0,limit);
     return <section key={key} className={css.block} data-group={key}>
       <h3><button className={css.groupToggle} aria-expanded={expanded} aria-controls={'group-'+key}
         onClick={()=>setOverrides(v=>({...v,[key]:!expanded}))}>
@@ -191,8 +209,10 @@ function TodayList({rows,today,expand,open,embedded}:{rows:Row[];today:string;ex
       <div id={'group-'+key} hidden={!expanded}>
         {expanded&&visible.map(row=><RecordSummary key={row.source+row.id} row={row} grouped today={today}
           onClick={()=>open({source:row.source,id:row.id})}/>)}
-        {expanded&&items.length>5&&!expand&&<button className={css.reveal} onClick={()=>setLong(v=>({...v,[key]:!v[key]}))}>
-          {long[key]?'Показати менше':'Показати ще '+(items.length-5)}
+        {expanded&&items.length>limit&&!expand&&<button className={css.reveal}
+          aria-expanded={!!long[key]} aria-label={(long[key]?'Показати менше':'Показати ще '+(items.length-limit))+' · '+dayTitles[key]}
+          onClick={()=>setLong(v=>({...v,[key]:!v[key]}))}>
+          {long[key]?'Показати менше':'Показати ще '+(items.length-limit)}
         </button>}
       </div>
     </section>;
@@ -331,11 +351,22 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
   const [period,setPeriod]=useState<Period>(start?.upcomingEvents?'upcoming':'current'),[filters,setFilters]=useState(
     start?.upcomingEvents?{...defaults,category:'event'}:defaults);
   const [pane,setPane]=useState<Pane>(start?.create?'new':null),[today,setToday]=useState(todayKyiv);
-  const list=useRef<HTMLElement>(null);
+  const list=useRef<HTMLElement>(null),searchField=useRef<HTMLInputElement>(null);
   const schedule=section==='bookings',archive=period==='archive';
   const isActivity=section==='payments'||section==='comments';
   const {category,hotel,month,venue,origin}=schedule?filters:defaults;
   const daily=schedule&&period==='current';
+  const workspace=Boolean(onCalendar);
+  const agenda=useMemo(()=>{
+    if(!daily)return [];
+    const groups=makeAgenda(rows.filter((r):r is RecordRow=>'start_date' in r),today);
+    if(!focus)return groups;
+    const group=groups.find(g=>g.key===focus);
+    if(!group)return [];
+    const items=start?.confirmed?group.items.filter(row=>row.status==='confirmed'):group.items;
+    return items.length?[{key:focus,items}]:[];
+  },[daily,rows,today,focus,start?.confirmed]);
+  const visibleTotal=daily&&focus?(agenda[0]?.items.length??0):total;
   const bookingHotel=isHotel(hotel)?hotel:defaultHotel;
   const bookingDay=defaultDay||today;
   const openCalendar:OpenCalendar=(h,d,r,create)=>{
@@ -346,14 +377,23 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
     if(onCalendar)window.dispatchEvent(new Event('pm:refresh'));
     else refresh(n=>n+1);
   };
+  const filterCount=[venue,month,hotel,origin,category,focus,period==='active'].filter(Boolean).length;
   const narrowed=!!(venue||month||hotel||origin||category);
+  const hasFilters=!!(search||q||filter||(schedule&&filterCount));
   const venueName=halls.find(h=>h[0]===venue)?.[1];
   const bookingURL='/reservations?view=calendar'+(embedded?'&app=1':'')+(hotel?'&hotel='+hotel:'');
-  const pageTitle=schedule?(daily?shortDay(today):periods[period]):sectionLabel[section];
+  const pageTitle=schedule?(daily?fullDay.format(new Date(today+'T12:00:00Z')):periods[period]):sectionLabel[section];
   const apply=(f:ScheduleFilters,p:Period)=>{
     setFocus(undefined);setFilters(f);setPeriod(p);setSection('bookings');setPage(0);setPane(null);
     if(!schedule){setSearch('');setQ('');setFilter('');}
   };
+  function clearSearch(){
+    setSearch('');setQ('');setPage(0);
+  }
+  function resetFilters(){
+    clearSearch();setFilter('');
+    if(schedule)apply(defaults,period==='active'?'current':period);
+  }
   const select=(s:Section)=>{
     setFocus(undefined);setPane(null);setSearch('');setQ('');setFilter('');setPage(0);setSection(s);
   };
@@ -362,7 +402,7 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
     return()=>clearTimeout(id);
   },[search,q]);
   // Keep the previous list during a background check, never across filters or dates.
-  const queryKey=JSON.stringify([section,q,filter,month,hotel,venue,origin,category,page,period,focus,start?.confirmed]);
+  const queryKey=JSON.stringify([section,q,filter,month,hotel,venue,origin,category,page,period]);
   const [loadedKey,setLoadedKey]=useState('');
   const ready=loadedKey===queryKey;
   const lastLoaded=useRef(0),inFlight=useRef(false),invalidated=useRef(false);
@@ -379,11 +419,7 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
       .then(r=>{
         if(c.signal.aborted)return;
         if(page>0&&page*journalPageSize>=r.total){setPage(Math.max(0,Math.ceil(r.total/journalPageSize)-1));return;}
-        if(daily&&focus) {
-          const chosen=makeAgenda(r.rows.filter((row):row is RecordRow=>'start_date' in row),r.today||todayKyiv()).find(g=>g.key===focus)?.items||[];
-          const matches=start?.confirmed?chosen.filter(row=>row.status==='confirmed'):chosen;
-          setRows(matches);setTotal(matches.length);
-        } else {setRows(r.rows);setTotal(r.total);}
+        setRows(r.rows);setTotal(r.total);
         setToday(r.today||todayKyiv());setLoadedKey(queryKey);lastLoaded.current=Date.now();
       }).catch(e=>{if(!c.signal.aborted){setError(errorText(e));setRows([]);setTotal(0);lastLoaded.current=0;}})
       .finally(()=>{if(!c.signal.aborted){setPending(false);inFlight.current=false;}});
@@ -396,14 +432,14 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
       if(invalidated.current||embedded||(!inFlight.current&&(todayKyiv()!==today||Date.now()-lastLoaded.current>=15000)))refresh(n=>n+1);
     };
     const changed=()=>{invalidated.current=true;wake();};
-    if(onCalendar){
+    if(workspace){
       window.addEventListener('pm:refresh',changed);
       wake();
     }
     const id=setInterval(()=>{if(active&&todayKyiv()!==today&&!inFlight.current)wake();},30000);
     document.addEventListener('visibilitychange',wake);
     return()=>{clearInterval(id);document.removeEventListener('visibilitychange',wake);window.removeEventListener('pm:refresh',changed);};
-  },[today,active,embedded,Boolean(onCalendar)]);
+  },[today,active,embedded,workspace]);
   const open=useCallback((t:Target)=>{setClient(null);setTarget(t);},[]);
   const edit=(mode:EditMode)=>{setPane(null);setEditor(mode);};
   function advance(delta:number){setPage(p=>p+delta);list.current?.scrollIntoView({block:'start'});}
@@ -412,8 +448,8 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
   // Typing and opening a dialog should not reformat or regroup the visible page.
   const content=useMemo(()=>{
     if(!ready||error)return null;
-    if(daily)return <TodayList key={JSON.stringify([today,filters,q])} rows={rows}
-      today={today} expand={!!q||narrowed} open={open} embedded={embedded&&!onCalendar}/>;
+    if(daily)return agenda.length?<TodayList key={JSON.stringify([today,filters,q,focus])} groups={agenda}
+      today={today} expand={!!q||narrowed} open={open} embedded={embedded&&!workspace}/>:null;
     return rows.map((row,i)=>{
       if('name' in row)return <button className={css.row} key={row.id} onClick={()=>row.source==='client'?setClient(row):open({source:row.source,id:row.source_id})}>
         <span><strong>{row.name}</strong><small>{[row.phone,row.email].filter(Boolean).join(' · ')||'Контакти не вказано'}</small></span>
@@ -429,15 +465,18 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
         <RecordSummary row={row} today={archive?undefined:today} onClick={()=>open({source:row.source,id:row.id})}/>
       </Fragment>;
     });
-  },[ready,error,daily,today,filters,q,rows,narrowed,open,embedded,Boolean(onCalendar),archive]);
-  return <main className={css.shell} data-embedded={embedded} data-workspace={Boolean(onCalendar)}>
+  },[ready,error,daily,today,filters,q,focus,agenda,rows,narrowed,open,embedded,workspace,archive]);
+  return <main className={css.shell} data-embedded={embedded} data-workspace={workspace}>
     {!embedded&&!onCalendar&&<header className={css.top}><div><p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>Електронний журнал</h1></div>
       <div className={css.actions}><span className={css.dim}>{name}</span><a href={bookingURL} className={css.ghost}>Шахматка</a><button className={css.ghost} onClick={()=>signOut().catch(e=>setError(errorText(e)))}>Вийти</button></div></header>}
     <div className={css.searchBar}>
       <form role="search" onSubmit={e=>{e.preventDefault();setQ(search.trim());setPage(0);e.currentTarget.querySelector('input')?.blur();}}>
-        <Icon name="search"/><input type="search" aria-label="Пошук за ім’ям, телефоном або кодом" placeholder={archive&&schedule?'Пошук в архіві':'Ім’я, тел. чи код'} value={search}
+        <Icon name="search"/><input ref={searchField} type="search" autoComplete="off" enterKeyHint="search" aria-label="Пошук за ім’ям, телефоном або кодом" placeholder={archive&&schedule?'Пошук в архіві':'Ім’я, тел. чи код'} value={search}
           onChange={e=>setSearch(e.target.value)}/>
-        {schedule&&<button type="button" className={css.tune} aria-label="Фільтри" aria-pressed={narrowed}
+        {search&&<button type="button" className={css.clearSearch} aria-label="Очистити пошук"
+          onClick={()=>{clearSearch();searchField.current?.focus({preventScroll:true});}}><Icon name="x"/></button>}
+        {schedule&&<button type="button" className={css.tune} aria-label="Фільтри" aria-haspopup="dialog"
+          aria-pressed={filterCount>0}
           onClick={()=>setPane('filters')}><Icon name="tune"/></button>}
       </form>
       <button className={css.add} aria-label="Додати запис" onClick={()=>section==='clients'?edit({type:'client'}):setPane('new')}><Icon name="plus"/><span>Додати</span></button>
@@ -457,15 +496,16 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
         <span>{bookingHotel==='manor'?'Маєток':hotelNames[bookingHotel]} · {shortDay(bookingDay)}</span><Icon name="arrow"/>
       </button>}
     </nav>}
-    {schedule&&(narrowed||period==='active'||focus)&&<div className={css.activeFilters}>
+    {schedule&&filterCount>0&&<div className={css.activeFilters}>
       {focus&&<button onClick={()=>setFocus(undefined)} aria-label={'Прибрати фільтр '+dayTitles[focus]}>{dayTitles[focus]}{start?.confirmed?' · Підтверджені':''}<Icon name="x"/></button>}
       {([['category',categories.find(c=>c[0]===category&&category)?.[1]],['venue',venueName],['month',month?monthName(month):''],['hotel',hotel?hotelNames[hotel as 'manor'|'opal']:''],['origin',origin?sourceLabel[origin as Source]:'']] as const)
         .map(([k,label])=>label&&<button key={k} aria-label={'Прибрати фільтр '+label} onClick={()=>apply(k==='category'?{...defaults,month}:{...filters,[k]:''},period)}>{label}<Icon name="x"/></button>)}
-      {period==='active'&&<button onClick={()=>apply(filters,'current')}>{periods.active}<Icon name="x"/></button>}
+      {period==='active'&&<button aria-label={'Прибрати фільтр '+periods.active} onClick={()=>apply(filters,'current')}>{periods.active}<Icon name="x"/></button>}
+      {(filterCount>1||search)&&<button className={css.clearAll} onClick={resetFilters}>Скинути все</button>}
     </div>}
-    <section ref={list} className={css.panel} aria-busy={pending}>
+    <section ref={list} className={css.panel} aria-busy={pending} aria-label={pageTitle}>
       <div className={css.panelHead}>
-        <div><h2>{pageTitle}</h2><small aria-live="polite">{pending?'Оновлюємо…':error?'':countText(total)}</small></div>
+        <div><h2>{pageTitle}</h2><small aria-live="polite">{error?'':pending&&!ready?'Завантажуємо…':countText(visibleTotal)}</small></div>
         {schedule?<label className={css.kindSelect}>
           <span>{category?categories.find(c=>c[0]===category)?.[1]:'Усі типи'}</span><Icon name="arrow"/>
           <select aria-label="Категорія" value={category}
@@ -478,9 +518,9 @@ export function Journal({name,aiEnabled,embedded=false,start,onCalendar,active=t
       </div>
       {draft&&<div className={css.note}>Чернетка готова. Відкрийте запис та натисніть «Коментар». <button className={css.ghost} onClick={()=>setDraft('')}>Скинути</button></div>}
       {error&&<p className={css.error} role="alert">{error} <button className={css.ghost} onClick={()=>refresh(x=>x+1)}>Оновити</button></p>}
-      {!error&&!pending&&!rows.length&&<div className={css.empty}>
-        <p>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':q||narrowed||category?'За цими умовами записів немає.':schedule?(archive?'Архів порожній.':daily?'На сьогодні записів немає.':'Майбутніх записів немає.'):'Записів не знайдено.'}</p>
-        {(q||filter||category||narrowed)&&<button className={css.ghost} onClick={()=>{setQ('');setSearch('');setFilter('');setPage(0);if(schedule)apply(defaults,period);}}>Скинути фільтри</button>}
+      {!error&&!pending&&ready&&!visibleTotal&&<div className={css.empty}>
+        <p>{isActivity?'Записів не знайдено. Коментарі й завдатки додаються з картки бронювання або замовлення.':hasFilters?'За цими умовами записів немає.':schedule?(archive?'Архів порожній.':daily?'На сьогодні записів немає.':'Майбутніх записів немає.'):'Записів не знайдено.'}</p>
+        {hasFilters&&<button className={css.ghost} onClick={resetFilters}>{q&&!filter&&!filterCount?'Очистити пошук':'Скинути фільтри'}</button>}
         {daily&&<button className={css.ghost} onClick={()=>apply(filters,'upcoming')}>{q?'Шукати в майбутніх':'Майбутні записи'}</button>}
         {schedule&&!archive&&q&&<button className={css.ghost} onClick={()=>apply(filters,'archive')}>Шукати в архіві</button>}
       </div>}

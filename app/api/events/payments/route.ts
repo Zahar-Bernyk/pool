@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   if (bookingId) q = q.eq('booking_id', bookingId);
 
   const { data, error } = await q;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   if (staff.role !== 'superadmin') {
     return NextResponse.json({
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     taken_by: staff.email,
     taken_by_name: str(body.taken_by_name) || staff.fullName,
   });
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   return NextResponse.json({ ok: true });
 }

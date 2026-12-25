@@ -93,7 +93,7 @@ export async function createBooking(
     const blocked = msg.match(/SPOTS_BLOCKED:([\d,]+)/);
     if (blocked)
       return { ok: false, error: 'SPOTS_BLOCKED', spots: blocked[1].split(',').map(Number) };
-    return { ok: false, error: 'DB', message: msg };
+    return { ok: false, error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' };
   }
 
   const booking = data as Booking;

@@ -8,7 +8,7 @@ import { isBatchPrompt, type PlanLine } from '@/lib/ops/batch';
 import { boardRequest, BoardError, nextHistory, readMonths, sameSession, type BoardIdentity } from './ops-requests';
 import { ChatStarterDeck } from '@/app/admin/desk/ChatStarterDeck';
 import { StayFields,useStayPreview } from './StayFields';
-import { guestsFrom,nightSpans,selectNights,stayNights } from './stay';
+import { guestsFrom,nightLabel,selectNights,stayDates,stayNights,timelineRuns } from './stay';
 import css from './ops.module.css';
 
 function SparkIcon() {
@@ -88,6 +88,66 @@ function moveBetweenNights(event:ReactKeyboardEvent<HTMLTableElement>) {
   }
   const target=event.currentTarget.rows[y]?.cells[x]?.querySelector<HTMLButtonElement>('button[data-day]');
   if(target){event.preventDefault();target.focus();}
+}
+
+// Never merge click targets. This label can follow a partially visible stay
+// while every night still has its own accessible name, details and focus.
+function StayCaption({entries,names,length,before,after,closed}:{
+  entries:Entry[];names:string[];length:number;before:boolean;after:boolean;closed:boolean;
+}){
+  const first=entries[0];
+  const online=first.origin==='web';
+  const label=closed?'Закрито':names[0]==='Веб-бронювання'?'Онлайн':names[0];
+  const initials=closed?'×':online?'↗':label.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase('uk');
+  return <div className={css.stayCaption} aria-hidden="true" style={{width:length*100+'%'}}
+    data-closed={closed||undefined} data-before={before||undefined} data-after={after||undefined}>
+    <div className={css.captionText}>
+      <div className={css.captionTitle}>
+        <strong>{label}</strong><b>{initials}</b>
+        {!closed&&names.length>1&&<span>+{names.length-1}</span>}
+      </div>
+      {entries.length===1&&<small>{stayDates(first.check_in,first.check_out)}</small>}
+    </div>
+  </div>;
+}
+
+// Keep edits contained in the sheet when a software keyboard changes the
+// visual viewport. Never scroll the underlying calendar or move focus.
+function watchEditor(modal:HTMLDialogElement){
+  const viewport=window.visualViewport;
+  let frame=0;
+  const update=()=>{
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(()=>{
+      if(!modal.open)return;
+      const keyboard=viewport&&viewport.scale===1&&window.innerHeight-viewport.height>90;
+      modal.toggleAttribute('data-keyboard',Boolean(keyboard));
+      if(viewport&&keyboard){
+        modal.style.setProperty('--keyboard-top',Math.round(viewport.offsetTop)+'px');
+        modal.style.setProperty('--keyboard-height',Math.round(viewport.height)+'px');
+      }
+      const input=document.activeElement;
+      if(!(input instanceof HTMLElement)||!modal.contains(input)||!input.matches('textarea,select,input'))return;
+      const bounds=modal.getBoundingClientRect(),rect=input.getBoundingClientRect();
+      const actions=modal.querySelector<HTMLElement>('[data-booking-footer]');
+      const foot=actions&&getComputedStyle(actions).position==='sticky'?actions.offsetHeight:0;
+      const top=bounds.top+8,bottom=bounds.bottom-foot-8;
+      if(rect.top<top||rect.bottom>bottom)modal.scrollTop+=rect.top-top-Math.max(0,bottom-top-rect.height)/2;
+    });
+  };
+  modal.addEventListener('focusin',update);
+  viewport?.addEventListener('resize',update);
+  viewport?.addEventListener('scroll',update);
+  update();
+  return ()=>{
+    cancelAnimationFrame(frame);
+    modal.removeEventListener('focusin',update);
+    viewport?.removeEventListener('resize',update);
+    viewport?.removeEventListener('scroll',update);
+    modal.removeAttribute('data-keyboard');
+    modal.style.removeProperty('--keyboard-top');
+    modal.style.removeProperty('--keyboard-height');
+  };
 }
 
 // The old dialog (including any group plan) stays mounted and inert beneath
@@ -250,6 +310,10 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     if(!active||(!selected&&!draft)){if(modal.open)modal.close();return;}
     if(!modal.open)modal.showModal();
   },[active,selected,draft]);
+  const editorOpen=Boolean(active&&!locked&&draft);
+  useEffect(()=>{
+    if(editorOpen&&dialog.current)return watchEditor(dialog.current);
+  },[editorOpen]);
   useEffect(()=>{
     if(!active||locked||draft?.source!=='manual'||draft.change.action!=='book')return;
     const field=draft.change.room?'textarea[aria-label="Гості"]':'select';
@@ -260,21 +324,41 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     if(aiOpen&&messagesPanel.current)messagesPanel.current.scrollTop=messagesPanel.current.scrollHeight;
   },[aiOpen,messages,aiBusy]);
 
-  // Reveal the selected day after opening a scrollable month. A background
-  // refresh or a user swipe should never snap the grid back to day one.
+  // Keep a user's scroll position across tab visits and background reads.
+  // The embedded app owns its reveal logic during Split View transitions.
   const ready=Boolean(data);
-  useEffect(()=>{
+  const positioned=useRef<{grid:HTMLDivElement;key:string}|null>(null);
+  const revealDate=useCallback((day:string)=>{
     const scroller=monthGrid.current;
-    if(embedded||!scroller||!ready||!active)return;
-    const date=scroller.querySelector<HTMLElement>(`thead th[data-date="${activeDay}"]`);
+    if(!scroller?.clientWidth)return false;
+    const date=scroller.querySelector<HTMLElement>(`thead th[data-date="${day}"]`);
     const room=scroller.querySelector('thead th');
-    if(!date||!room)return;
+    if(!date||!room)return false;
     const cell=date.getBoundingClientRect(),frame=scroller.getBoundingClientRect();
     const left=frame.left+room.getBoundingClientRect().width;
-    if(cell.left<left||cell.right>frame.right){
-      scroller.scrollLeft+=cell.left-left-(frame.right-left-cell.width)/2;
+    if(!cell.width||left>=frame.right)return false;
+    if(cell.left<left-1||cell.right>frame.right+1){
+      scroller.scrollLeft+=cell.left-left-(frame.right-left-cell.width)/3;
     }
-  },[compact,ready,activeDay,active,embedded]);
+    return true;
+  },[]);
+  useEffect(()=>{
+    const grid=monthGrid.current;
+    if(!ready||!active||!grid||embedded&&document.getElementById('pm-tablet-design'))return;
+    const key=[hotel,activeDay,compact,routeID].join(':');
+    if(positioned.current?.grid===grid&&positioned.current.key===key)return;
+    // A preloaded tab or a narrow phone layout may not have a width yet.
+    // A route to the same date counts as an explicit request to reveal it.
+    const place=()=>{
+      if(!revealDate(activeDay))return false;
+      positioned.current={grid,key};
+      return true;
+    };
+    if(place()||typeof ResizeObserver==='undefined')return;
+    const size=new ResizeObserver(()=>{if(place())size.disconnect();});
+    size.observe(grid);
+    return()=>size.disconnect();
+  },[compact,ready,activeDay,active,embedded,hotel,routeID,revealDate]);
 
   const roomDate=selected||{room:data?.rooms[0]?.number||0,date:activeDay};
   const selectedRoom=data?.rooms.find(r=>r.number===selected?.room);
@@ -341,6 +425,10 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     if(v!==activeDay){epoch.current++;history.current=[];}
     if(nextMonth!==month){setMonth(nextMonth);setNotice('');resetChat();}
     setActiveDay(v);clear();
+  };
+  const goToday=()=>{
+    changeDay(today);
+    if(activeDay===today)revealDate(today);
   };
   const changeMonth=(v:string)=>{if(monthValid(v)&&v!==month)changeDay(today.startsWith(v)?today:`${v}-01`);};
   const changeHotel=(v:Hotel)=>{if(v!==hotel){epoch.current++;setHotel(v);setNotice('');resetChat();clear();}};
@@ -466,70 +554,109 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
     }catch{setSignOutError('Не вдалося вийти. Спробуйте ще раз.');setSigningOut(false);}
   }
 
-  // Drag across nights in one row. A click, tap or keyboard activation
-  // still uses the button. Leave touch gestures to native table scrolling.
-  const [range,setRange]=useState<{room:number;from:string;to:string;pointer:number}|null>(null);
+  // Only the active row is painted during a drag. The rest of a long month
+  // stays mounted and touch/trackpad gestures remain native scrolls.
+  const drag=useRef<{row:HTMLTableRowElement;cells:HTMLButtonElement[];from:number;to:number;moved:boolean;x:number;pointer:number}|null>(null);
+  const ignoreClick=useRef(false);
+  const [rangeLabel,setRangeLabel]=useState('');
+  const stopDrag=useCallback((cancelled=false)=>{
+    const current=drag.current;
+    if(!current)return;
+    for(const cell of current.cells)cell.removeAttribute('data-range');
+    drag.current=null;
+    ignoreClick.current=cancelled;
+    setRangeLabel('');
+  },[]);
+  const paintRange=useCallback((last:number)=>{
+    const current=drag.current;
+    if(!current)return;
+    current.to=last;
+    if(last!==current.from)current.moved=true;
+    const start=Math.min(current.from,last),end=Math.max(current.from,last);
+    current.cells.forEach((cell,index)=>{
+      if(index>=start&&index<=end)cell.dataset.range='true';
+      else cell.removeAttribute('data-range');
+    });
+    const dates=selectNights(current.cells[start].dataset.day!,current.cells[end].dataset.day!);
+    setRangeLabel(stayDates(dates.check_in,dates.check_out)+' · '+nightLabel(end-start+1));
+  },[]);
   useEffect(()=>{
-    const stop=()=>setRange(null);
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')stop();};
+    const stop=(event:PointerEvent)=>{if(drag.current?.pointer===event.pointerId)stopDrag(event.type==='pointercancel');};
+    const cancel=()=>stopDrag(true);
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel();};
     window.addEventListener('pointerup',stop);window.addEventListener('pointercancel',stop);
-    window.addEventListener('blur',stop);window.addEventListener('keydown',escape);
+    window.addEventListener('blur',cancel);window.addEventListener('keydown',escape);
     return()=>{
       window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop);
-      window.removeEventListener('blur',stop);window.removeEventListener('keydown',escape);
+      window.removeEventListener('blur',cancel);window.removeEventListener('keydown',escape);
     };
-  },[]);
-  useEffect(()=>{setRange(null);},[active,loadKey,compact,locked]);
+  },[stopDrag]);
+  useEffect(()=>{stopDrag(true);},[active,data,loadKey,compact,locked,stopDrag]);
   // A manual edit or a chat keystroke must not rebuild every cell of the month.
   const grid=useMemo(()=>data&&(
         <>
         <MobileRoomList day={activeDay} data={data} canEdit={canEdit} onPick={room=>openCell(room,activeDay)}/>
         <div ref={monthGrid} className={`${css.scroll} ${compact?css.compactScroll:''}`} tabIndex={0} aria-label={weekly?'Бронювання на тиждень':compact?'Місячна таблиця бронювань, компактний режим':'Таблиця бронювань, гортайте горизонтально'}>
-          <table onKeyDown={moveBetweenNights} className={`${css.grid} ${compact?css.compactGrid:weekly?css.weekGrid:''}`}>
+          <table data-timeline="true" onKeyDown={moveBetweenNights} className={`${css.grid} ${compact?css.compactGrid:weekly?css.weekGrid:''}`}>
             <thead><tr><th scope="col" className={css.room}>Номер / тип</th>{days.map(d=>{
               const dow=new Date(d+'T00:00:00Z').getUTCDay();
               const heading=<><span>{dowFmt.format(new Date(d+'T00:00:00Z'))}</span><strong>{d.slice(-2)}</strong></>;
-              return <th key={d} scope="col" data-date={d} data-active={workspace&&d===activeDay||undefined} className={d===today?css.today:dow===0||dow===6?css.weekend:''}>
-                {workspace?<button type="button" className={css.selectDay} aria-pressed={d===activeDay}
-                  aria-label={`Вибрати ${dateLabel(d)}`} onClick={()=>changeDay(d)}>{heading}</button>:heading}
+              return <th key={d} scope="col" data-date={d} data-active={d===activeDay||undefined} className={d===today?css.today:dow===0||dow===6?css.weekend:''}>
+                <button type="button" className={css.selectDay} aria-pressed={d===activeDay} aria-current={d===today?'date':undefined}
+                  aria-label={`Вибрати ${dateLabel(d)}`} onClick={()=>changeDay(d)}>{heading}</button>
               </th>;
             })}</tr></thead>
             <tbody>{data.rooms.map(r=>{
               const nights=days.map(day=>at(r.number,day));
-              const spans=nightSpans(nights);
+              const runs=timelineRuns(days,nights);
               return <tr key={r.number}><th scope="row" className={css.room} title={`${roomLabel(r)} · ${roomLayout(r)} · до ${r.capacity}`}><strong>{r.display_name||r.number}</strong><small>{roomLayout(r)} · до {r.capacity}</small></th>{days.map((d,index)=>{
               const items=nights[index],occupied=items.some(i=>i.kind==='booking'), closed=items.some(i=>i.kind==='closed');
               const names=items.filter(i=>!occupied||i.kind==='booking').flatMap(i=>i.kind==='closed'?['Закрито']:i.guests.length?i.guests:['Заброньовано']);
-              const withNote=workspace&&items.some(i=>!i.origin&&i.note?.trim());
-              const label=`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}${withNote?' · Є примітка':''}`;
+              const run=runs[index];
+              const withNote=items.some(i=>!i.origin&&i.note?.trim());
+              const period=items.length===1?' · '+dateLabel(items[0].check_in)+' → '+dateLabel(items[0].check_out):'';
+              const label=`${roomLabel(r)}, ${dateLabel(d)}: ${names.join(', ')||'вільно'}${period}${withNote?' · Є примітка':''}`;
               const free=canEdit&&!items.length;
-              const highlighted=range?.room===r.number&&((range.from<=d&&d<=range.to)||(range.to<=d&&d<=range.from));
-              return <td key={d}><button className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`}
-                data-room={r.number} data-day={d} data-span={spans[index]} data-range={highlighted||undefined}
-                onPointerDown={event=>{
-                  if(free&&event.button===0&&event.pointerType==='mouse'&&!event.ctrlKey)
-                    setRange({room:r.number,from:d,to:d,pointer:event.pointerId});
-                }}
-                onPointerEnter={event=>{
-                  if(range&&event.pointerId===range.pointer&&range.room===r.number&&range.to!==d)setRange({...range,to:d});
-                }}
-                onPointerUp={event=>{
-                  if(!range||event.pointerId!==range.pointer||range.room!==r.number||range.from===d)return;
-                  const dates=selectNights(range.from,d);
-                  beginStay(r.number,dates.check_in,dates.check_out);
-                }}
-                onClick={()=>openCell(r.number,d)} data-note={withNote||undefined} aria-label={free?label+' · Забронювати':label}
-                title={free?label+' · Натисніть або виділіть ночі':label}>
-                {workspace&&compact&&names.length?<span aria-hidden="true">{occupied?items.some(i=>i.origin)?'●':names.length:'×'}</span>:
-                  weekly&&names.length?names.map((n,i)=><span key={i}>{n==='Веб-бронювання'?'Онлайн':spans[index]==='start'?n:n.trim().split(/\s/u)[0]}</span>):
-                  compact&&names.length?<span className={css.compactMark} aria-hidden="true"><span>{occupied?names[0].trim().split(/\s/u)[0]:'Закр.'}</span></span>:
-                  names.length?names.map((n,i)=><span key={`${i}-${n}`}>{i>0&&n!=='Закрито'?'+ ':''}{n}</span>):canEdit&&<span className={css.empty}>+</span>}
-              </button></td>;
+              return <td key={d} data-selected-day={d===activeDay||undefined} data-today={d===today||undefined}>
+                <button type="button" className={`${css.day} ${occupied?css.booked:closed?css.closed:''}`}
+                  data-room={r.number} data-day={d} data-span={run.span} data-before={run.before||undefined} data-after={run.after||undefined}
+                  onPointerDown={event=>{
+                    ignoreClick.current=false;
+                    if(!free||event.button!==0||event.pointerType!=='mouse'||!event.isPrimary||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+                    const row=event.currentTarget.closest('tr');
+                    if(!row)return;
+                    const cells=Array.from(row.querySelectorAll<HTMLButtonElement>('button[data-day]'));
+                    drag.current={row,cells,from:index,to:index,moved:false,pointer:event.pointerId,x:event.clientX};
+                    paintRange(index);
+                  }}
+                  onPointerEnter={event=>{
+                    const current=drag.current;
+                    if(!current||current.pointer!==event.pointerId)return;
+                    if(!current.row.contains(event.currentTarget)||!(event.buttons&1)){stopDrag(true);return;}
+                    if(index!==current.to)paintRange(index);
+                  }}
+                  onPointerUp={event=>{
+                    const current=drag.current;
+                    if(!current||current.pointer!==event.pointerId)return;
+                    if(current.from===index){if(current.moved)stopDrag(true);return;}
+                    if(!current.row.contains(event.currentTarget)||index!==current.to||Math.abs(event.clientX-current.x)<5){stopDrag(true);return;}
+                    const dates=selectNights(days[current.from],d);
+                    stopDrag(true);
+                    beginStay(r.number,dates.check_in,dates.check_out);
+                  }}
+                  onClick={event=>{if(!event.detail||!ignoreClick.current)openCell(r.number,d);}}
+                  data-note={withNote||undefined} aria-label={free?label+' · Забронювати':label}
+                  title={free?label+' · Натисніть або виділіть ночі':label}>
+                  {free&&<span className={css.empty} aria-hidden="true">+</span>}
+                </button>
+                {run.length>0&&<StayCaption entries={items} names={names} length={run.length}
+                  before={run.before} after={runs[index+run.length-1].after} closed={closed&&!occupied}/>}
+              </td>;
             })}</tr>;
             })}</tbody>
           </table>
         </div></>
-  ),[data,month,activeDay,weekly,compact,workspace,today,canEdit,range,active,locked,saving]);
+  ),[data,month,activeDay,weekly,compact,workspace,today,canEdit,active,locked,saving,paintRange,stopDrag]);
 
   const Wrapper=workspace?'div':'main';
   const nextPage=weekly?addDays(week[week.length-1],1):`${moveMonth(month,1)}-01`;
@@ -589,7 +716,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
             </div>
             <div className={css.month}>
               <input type="date" aria-label="Обрана дата" min="2020-01-01" max="2099-12-31" value={activeDay} onChange={e=>changeDay(e.target.value)}/>
-              <button className={css.ghost} onClick={()=>changeDay(today)}>Сьогодні</button>
+              <button className={css.ghost} onClick={goToday}>Сьогодні</button>
             </div>
             <div className={css.density} role="group" aria-label="Період календаря">
               <button type="button" aria-pressed={weekly} onClick={()=>setCompact(false)}>Тиждень</button>
@@ -606,7 +733,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
               <button className={css.secondary} aria-label="Попередній місяць" onClick={()=>changeMonth(moveMonth(month,-1))}>‹</button>
               <input type="month" aria-label="Місяць" value={month} min="2020-01" max="2099-12" onChange={e=>changeMonth(e.target.value)}/>
               <button className={css.secondary} aria-label="Наступний місяць" onClick={()=>changeMonth(moveMonth(month,1))}>›</button>
-              <button className={css.ghost} onClick={()=>changeDay(today)}>Сьогодні</button>
+              <button className={css.ghost} onClick={goToday}>Сьогодні</button>
             </div>
           </div>
           </>}
@@ -614,7 +741,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
         <MobileDayPicker day={activeDay} today={today} onDayChange={changeDay} canBook={canEdit&&Boolean(data)} onBook={newBooking}/>
         <div className={css.legend}>
           <span><i/>Вільно</span><span><i className={css.dotBooked}/>Заброньовано</span><span><i className={css.dotClosed}/>Закрито</span>
-          <span className={css.hint}>{canEdit?<>Оберіть вільну ніч.
+          <span className={css.hint} aria-live="polite">{rangeLabel?<strong>{rangeLabel}</strong>:canEdit?<>Оберіть вільну ніч.
             <span className={css.mouseHint}>Кілька ночей можна виділити мишею.</span>
             <span className={css.touchHint}>Тривалість вкажіть у формі.</span>
           </>:'Оберіть клітинку для перегляду.'}</span>
@@ -655,7 +782,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
       </aside>}
     </div>
 
-    <dialog ref={dialog} className={`${css.dialog} ${stay?css.stayDialog:''}`} aria-labelledby="ops-dialog-title" onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
+    <dialog ref={dialog} data-timeline-editor="true" className={`${css.dialog} ${stay?css.stayDialog:''}`} aria-labelledby="ops-dialog-title" onCancel={e=>{if(saving){e.preventDefault();return;}clear();}}>
       <div className={css.dialogBody}>
         <div className={css.aiHeader}><div>{stay&&<p className={css.eyebrow}>{hotelNames[hotel]}</p>}{draft?.source==='ai'&&<p className={css.eyebrow}>Пропозиція AI</p>}<h2 id="ops-dialog-title">{draft?draft.change.action==='book'?'Нове бронювання':actionLabel[draft.change.action]:selected?`${roomLabel(selectedRoom||{number:selected.room})} · ${dateLabel(selected.date)}`:''}</h2></div><button className={css.iconButton} disabled={saving} onClick={clear} aria-label="Закрити">×</button></div>
         {canEdit&&draft?<form className={css.form} onSubmit={save}>
@@ -688,9 +815,15 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
           </fieldset>
           {stale&&<p className={css.error} role="alert">Бронювання вже змінили або скасували. Відкрийте актуальний запис, щоб перевірити зміни. Ця чернетка закриється.</p>}
           {formError&&<p className={css.error} role="alert">{formError}</p>}
-          <div className={`${css.actions} ${stay?css.stayActions:''}`}>
             {draft.change.action==='book'&&draft.source==='manual'&&!selected&&!editingGuests&&!draft.change.note&&draft.change.room&&!problem?
-              <button type="button" disabled={saving} className={css.ghost} onClick={()=>setFrom({action:'close',room:draft.change.room,check_in:draft.change.check_in,check_out:draft.change.check_out,note:''})}>Закрити дати</button>:null}
+              <button type="button" disabled={saving} className={css.closeDates} onClick={()=>setFrom({action:'close',room:draft.change.room,check_in:draft.change.check_in,check_out:draft.change.check_out,note:''})}>Закрити дати</button>:null}
+          <div data-booking-footer="true" className={`${css.actions} ${stay?css.stayActions:''}`}>
+            {stay&&draft.change.room&&draft.change.check_in&&draft.change.check_out&&stayNights(draft.change.check_in,draft.change.check_out)>0?
+              <div className={css.staySummary} aria-live="polite">
+                <strong>{labelRoom(draft.change.room)}</strong>
+                <span>{stayDates(draft.change.check_in,draft.change.check_out)}</span>
+                <span>{nightLabel(stayNights(draft.change.check_in,draft.change.check_out))}</span>
+              </div>:null}
             {stale||problem==='unknown'?<button type="button" className={css.secondary} disabled={saving} onClick={reviewLatest}>{saving?'Перевіряємо…':stale?'Оновити запис':'Закрити й перевірити календар'}</button>:
               <button type="button" className={css.secondary} disabled={saving} onClick={()=>{if(selected){setDraft(null);setFormError('');}else clear();}}>{selected?'Назад':'Скасувати'}</button>}
             {!stale&&<button className={css.primary} disabled={saving||Boolean(stay&&problem!=='unknown'&&(stay.pending||stay.info.names||stay.info.reason))}>{saving?'Зберігаємо…':problem==='unknown'?'Повторити той самий запит':draft.change.action==='cancel'?'Підтвердити скасування':draft.change.action==='book'?'Забронювати':'Зберегти зміни'}</button>}
@@ -698,7 +831,12 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
         </form>:selected&&<>
           {at(selected.room,selected.date).length===0&&<p className={css.muted}>Номер вільний на цю ніч.</p>}
           {at(selected.room,selected.date).map(e=><div key={e.id} className={css.entry}>
-            <strong>{e.kind==='closed'?'Закрито':e.guests.join(' + ')}</strong><span>З {dateLabel(e.check_in)} до {dateLabel(e.check_out)}</span>
+            <div className={css.entryLine} data-closed={e.kind==='closed'||undefined}>
+              <span>{e.kind==='closed'?'Закрито':e.origin?'Онлайн':'Заброньовано'}</span>
+              <span>{nightLabel(stayNights(e.check_in,e.check_out))}</span>
+            </div>
+            {e.kind==='booking'&&e.guests.length>0&&<strong>{e.guests.join(' + ')}</strong>}
+            <span>{dateLabel(e.check_in)} → {dateLabel(e.check_out)}</span>
             {e.note&&<p>{withoutLongDashes(e.note)}</p>}
             {canEdit&&!e.origin&&e.kind==='booking'&&<div className={css.actions}><button className={css.secondary} onClick={()=>edit(e)}>Редагувати</button><button className={css.ghost} onClick={()=>setFrom({action:'cancel',id:e.id,version:e.version})}>Скасувати</button></div>}
             {canEdit&&!e.origin&&e.kind==='closed'&&<button className={css.secondary} onClick={()=>start('open')}>Відкрити дати</button>}

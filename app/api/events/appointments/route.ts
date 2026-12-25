@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   if (bookingId) q = q.eq('booking_id', bookingId);
 
   const { data, error } = await q;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ role: staff.role, appointments: data || [] });
 }
 
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     created_by: staff.email,
     created_by_name: str(body.created_by_name) || staff.fullName,
   });
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   return NextResponse.json({ ok: true });
 }
@@ -79,6 +79,6 @@ export async function PATCH(req: Request) {
     .from('event_appointments')
     .update({ done: body.done === true })
     .eq('id', id);
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

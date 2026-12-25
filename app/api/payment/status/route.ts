@@ -31,5 +31,7 @@ export async function GET(req: Request) {
   const owner = UUID_RE.test(token) && token === data.id;
   const { id: _id, name, ...rest } = data;
 
-  return NextResponse.json({ booking: owner ? { ...rest, name } : rest });
+  return NextResponse.json({ booking: owner ? { ...rest, name } : rest }, {
+    headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
+  });
 }

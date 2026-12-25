@@ -101,7 +101,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   const { data, error } = await supabase.from('room_bookings').update(patch).eq('id', params.id)
     .select('id,status,manual,paid,check_in').maybeSingle();
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   // Повідомляємо гостя, якщо змінилося щось важливе для нього.
   // Квиток у Wallet не оновлюється сам, тому лист — основний канал.

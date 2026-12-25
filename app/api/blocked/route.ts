@@ -14,7 +14,7 @@ export async function GET() {
 
   const supabase = createAdminClient();
   const { data, error } = await supabase.from('blocked_spots').select('spot');
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   const blocked = (data || []).map((r: { spot: number }) => r.spot).sort((a, b) => a - b);
   return NextResponse.json({ blocked });
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 
   if (body.action === 'clear') {
     const { error } = await supabase.from('blocked_spots').delete().gte('spot', 1);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
     return NextResponse.json({ ok: true, blocked: [] });
   }
 
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     ) as number[];
 
     const { data: cur, error: readErr } = await supabase.from('blocked_spots').select('spot');
-    if (readErr) return NextResponse.json({ error: readErr.message }, { status: 500 });
+    if (readErr) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
     const current = new Set<number>((cur || []).map((r: { spot: number }) => r.spot));
     const desiredSet = new Set<number>(desired);
@@ -65,11 +65,11 @@ export async function POST(req: Request) {
 
     if (toRemove.length) {
       const { error } = await supabase.from('blocked_spots').delete().in('spot', toRemove);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
     }
     if (toAdd.length) {
       const { error } = await supabase.from('blocked_spots').insert(toAdd.map((spot) => ({ spot })));
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
     }
     return NextResponse.json({ ok: true, blocked: desired.sort((a, b) => a - b) });
   }
@@ -81,10 +81,10 @@ export async function POST(req: Request) {
 
   if (body.action === 'block') {
     const { error } = await supabase.from('blocked_spots').upsert({ spot }, { onConflict: 'spot' });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   } else if (body.action === 'unblock') {
     const { error } = await supabase.from('blocked_spots').delete().eq('spot', spot);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   } else {
     return NextResponse.json({ error: 'Bad action' }, { status: 400 });
   }

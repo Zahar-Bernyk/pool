@@ -32,6 +32,6 @@ export async function POST(req: Request) {
     .from('device_tokens')
     .upsert({ token, platform: 'ios', updated_at: new Date().toISOString() }, { onConflict: 'token' });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

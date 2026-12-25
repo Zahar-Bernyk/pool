@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { addDays, isoDate, monthValid, roomLabel, roomLayout, withoutLongDashes, type Calendar } from '@/lib/ops/types';
+import {stayDates} from './stay';
 import css from './ops.module.css';
 
 const localDay=(day:string)=>new Date(day+'T00:00:00Z');
@@ -72,6 +73,7 @@ export function MobileRoomList({day,data,onPick,canEdit}:{
               </span>
               <span className={css.roomCardLayout}>{roomLayout(room)} · до {room.capacity} осіб</span>
               {guests.length>0&&<span className={css.roomCardGuests}>{guests.map((guest,index)=><span key={index}>{withoutLongDashes(guest)}</span>)}</span>}
+              {entries.length===1&&<span className={css.roomCardPeriod}>{stayDates(entries[0].check_in,entries[0].check_out)}</span>}
             </button>
           </li>;
         })}

@@ -89,7 +89,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   const { data, error } = await supabase.from('bookings').update(patch).eq('id', params.id)
     .select('id,status,manual,paid,date').maybeSingle();
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   if (data?.status === 'active' && (data.manual || data.paid)) {
     await notifyStaffActivity('Оновлено бронювання басейну', 'pool', editKey('pool', data.id, patch), { day: data.date }).catch(() => {});

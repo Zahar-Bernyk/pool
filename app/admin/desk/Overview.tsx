@@ -11,11 +11,15 @@ const date=(day:string)=>when.format(new Date(day+'T12:00:00Z'));
 type Snapshot=ShiftData&{advice?:string;checkedAt:number};
 type Props={active:boolean;canEdit:boolean;aiEnabled:boolean;events:string;onCalendar:(hotel:Hotel,day:string,room?:number,create?:boolean)=>void;onJournal:(start:JournalStart)=>void};
 const status={free:'Вільно',booking:'Заброньовано',closed:'Закрито',hold:'Очікує оплати'};
+type State = keyof typeof status;
+const states = Object.keys(status) as State[];
+const filters = {all:'Усі',free:'Вільні',booking:'Зайняті',closed:'Закриті',hold:'Очікують оплати'} as const;
+const empty = {all:'Немає номерів',free:'Немає вільних номерів',booking:'Немає зайнятих номерів',closed:'Немає закритих номерів',hold:'Немає номерів в очікуванні оплати'};
 export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:Props) {
   const [shift,setShift]=useState<Snapshot>(),[error,setError]=useState('');
   const [pending,setPending]=useState<'advice'|'refresh'|null>(null);
   const [expanded,expand]=useState(false);
-  const [freeOnly,setFreeOnly]=useState(false);
+  const [selected,select]=useState<keyof typeof filters>('all');
   const request=useRef<AbortController|null>(null);
   const updated=useRef(0);
   const read=useCallback(async(advice=false)=>{
@@ -56,10 +60,12 @@ export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:
     {label:'Події',icon:'events',focus:'event',value:shift.events},
     {label:'Замовлення',icon:'orders',focus:'order',value:shift.orders}
   ] as const:[];
-  const hasHold=shift?.hotels.some(h=>h.rooms?.some(r=>r.state==='hold'));
   const free=shift?.hotels.reduce((n,h)=>n+h.free,0)??0;
   const total=shift?.hotels.reduce((n,h)=>n+h.total,0)??0;
   const hasRooms=shift?.hotels.every(h=>h.rooms?.length===h.total);
+  const counts={all:total,free:0,booking:0,closed:0,hold:0};
+  if(hasRooms) for(const h of shift?.hotels??[]) for(const room of h.rooms??[]) counts[room.state]++;
+  const filter=hasRooms?selected:'all';
   return <main className={css.overview}>
     <div className={css.row}>
       <h2>Сьогодні{shift&&<span>, {date(shift.day)}</span>}</h2>
@@ -71,7 +77,7 @@ export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:
     {error&&<p className={css.problem} role="alert">{error} <button onClick={()=>read()} disabled={!!pending}>Оновити</button></p>}
     {!shift&&!error&&<p role="status" className={css.message}>Перевіряємо бронювання…</p>}
     {shift&&<>
-      <div className={css.metrics}>
+      <div className={css.metrics} data-metrics={metrics.filter(item=>item.value!=null).length}>
         <section className={css.availability}>
           <svg aria-hidden="true" viewBox="0 0 198 178" fill="none" stroke="currentColor" strokeWidth=".65">
             {Array.from({length:27},(_,i)=><ellipse key={i} cx={112+i*.8} cy="95" rx="88" ry={43+i*.68} transform={'rotate('+(i*3-76)+' 111 94)'}/>)}
@@ -93,18 +99,28 @@ export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:
         <section className={css.rooms}>
           <div className={css.roomTitle}>
             <h3>Номери</h3>
-            {hasRooms&&<div role="group" aria-label="Показати номери">
-              <button type="button" aria-pressed={!freeOnly} onClick={()=>setFreeOnly(false)}>Усі</button>
-              <button type="button" aria-pressed={freeOnly} onClick={()=>setFreeOnly(true)}>Вільні · {free}</button>
-            </div>}
+            {hasRooms&&<span className={css.resultCount} role="status" aria-atomic="true">
+              {filter==='all'?'Усього '+total:filters[filter]+' · '+counts[filter]+' з '+total}
+            </span>}
           </div>
-          <div className={css.legend}>{(Object.keys(status) as (keyof typeof status)[]).map(state=>
-            (freeOnly&&hasRooms&&state!=='free')||(state==='hold'&&!hasHold)?null:<span key={state}><i data-state={state}/>{status[state]}</span>)}</div>
-          {shift.hotels.map(({hotel,free,total,rooms})=><section className={css.hotel} data-hotel={hotel} key={hotel}>
-            <button className={css.hotelName} onClick={()=>onCalendar(hotel,shift.day)}>
+          {hasRooms&&<div className={css.legend} role="group" aria-label="Показати номери">
+            {(Object.keys(filters) as (keyof typeof filters)[]).map(key=>key==='hold'&&!counts.hold&&filter!==key?null:
+              <button key={key} type="button" aria-pressed={filter===key} onClick={()=>select(filter===key?'all':key)}>
+                {key!=='all'&&<i aria-hidden="true" data-state={key}/>}{filters[key]}{key!=='all'&&<b>{counts[key]}</b>}
+              </button>)}
+          </div>}
+          {shift.hotels.map(({hotel,free,total,rooms})=>{
+            const visible=rooms?.filter(r=>filter==='all'||r.state===filter);
+            const distribution=states.map(state=>({state,value:rooms?.filter(r=>r.state===state).length??0})).filter(r=>r.value);
+            return <section className={css.hotel} data-hotel={hotel} key={hotel}>
+            <button className={css.hotelName} type="button" onClick={()=>onCalendar(hotel,shift.day)}>
               <strong>{hotelNames[hotel]}</strong><span>Вільно {free} з {total}</span><Icon name="arrow" size={16}/>
             </button>
-            {freeOnly&&hasRooms&&!free?<p className={css.noFree}>Немає вільних номерів</p>:<div className={css.roomGrid}>{rooms?.filter(r=>!freeOnly||!hasRooms||r.state==='free').map(({number,state})=>{
+            {hasRooms&&<div className={css.distribution} role="img" aria-label={hotelNames[hotel]+'. '+distribution.map(r=>status[r.state]+' '+r.value).join(', ')}>
+              {distribution.map(({state,value})=><i key={state} data-state={state} style={{flex:value}}/>)}
+            </div>}
+            {!hasRooms?<p className={css.noFree}>Відкрийте шахматку для перегляду номерів</p>:
+              !visible?.length?<p className={css.noFree}>{empty[filter]}</p>:<div className={css.roomGrid}>{visible.map(({number,state})=>{
               const house=hotel==='manor'&&number>=901&&number<=903;
               const name=house?'Будинок '+(number-900):'№'+number;
               const create=canEdit&&state==='free';
@@ -112,7 +128,7 @@ export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:
               return <button type="button" key={number} data-state={state} data-house={house} onClick={()=>onCalendar(hotel,shift.day,number,create)}
                 title={label} aria-label={hotelNames[hotel]+' '+label}>{house?name:number}</button>;
             })}</div>}
-          </section>)}
+          </section>})}
         </section>
         <section className={css.issues}>
           <h3>Перевірка зміни{!!shift.findings.length&&<span>{shift.findings.length}</span>}</h3>
@@ -124,7 +140,7 @@ export function Overview({active,canEdit,aiEnabled,onCalendar,onJournal,events}:
             return canEdit?<button key={f.id} className={css.finding} data-priority={f.priority} onClick={()=>onJournal(f.day===shift.day?{focus:'event'}:{upcomingEvents:true})}>{item}</button>:
               <a key={f.id} href={events} className={css.finding}>{item}</a>;
           })}</div>
-          {shift.findings.length>3&&<button className={css.expand} onClick={()=>expand(!expanded)}>{expanded?'Згорнути':'Показати всі ('+shift.findings.length+')'}</button>}
+          {shift.findings.length>3&&<button className={css.expand} aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Згорнути':'Показати всі ('+shift.findings.length+')'}</button>}
           {canEdit&&<button className={css.addEntry} type="button" onClick={()=>onJournal({create:true})}><Icon name="plus" size={17}/>Додати запис у журнал</button>}
           {shift.advice&&<p className={css.advice} role="status">{shift.advice}</p>}
           {canEdit&&aiEnabled&&<button className={css.ask} type="button" onClick={()=>read(true)} disabled={!!pending}><Icon name="spark" size={18}/>{pending==='advice'?'Аналізую зміну…':'Що перевірити спочатку?'}</button>}

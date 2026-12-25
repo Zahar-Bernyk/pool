@@ -1,3 +1,4 @@
+import 'server-only';
 import forge from 'node-forge';
 import JSZip from 'jszip';
 import { PASS_IMAGES } from './wallet-images';
@@ -91,16 +92,6 @@ export function readPem(value: string | undefined, varName: string, label = 'CER
     `${varName}: значення не схоже на сертифікат або ключ. Вставте вивід команди ` +
       `«base64 -i <файл>» або весь вміст .pem разом із рядками -----BEGIN та -----END.`,
   );
-}
-
-/** Тип PEM у значенні — для діагностики, без розкриття вмісту. */
-export function pemLabel(value: string | undefined): string {
-  try {
-    const m = readPem(value, 'x').match(/-----BEGIN ([A-Z ]+)-----/);
-    return m ? m[1] : 'невідомо';
-  } catch (e) {
-    return e instanceof Error ? `помилка: ${e.message.replace('x: ', '')}` : 'помилка';
-  }
 }
 
 export async function buildPkpass(input: PassInput): Promise<Buffer> {

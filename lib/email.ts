@@ -1,3 +1,4 @@
+import 'server-only';
 import { Resend } from 'resend';
 import { isValidEmail } from './email-check';
 
@@ -49,10 +50,10 @@ export async function sendGuestEmail(args: SendArgs): Promise<{ ok: boolean; err
       html: renderHtml(args),
       text: renderText(args),
     });
-    if (error) return { ok: false, error: String(error.message || error) };
+    if (error) return { ok: false, error: 'EMAIL_DELIVERY_FAILED' };
     return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  } catch {
+    return { ok: false, error: 'EMAIL_DELIVERY_FAILED' };
   }
 }
 

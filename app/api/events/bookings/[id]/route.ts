@@ -89,7 +89,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     : null;
   const { data, error } = await supabase.from('event_bookings').update(patch).eq('id', params.id)
     .select('id,status,event_date').maybeSingle();
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
 
   if (data?.status === 'confirmed' || (data?.status === 'cancelled' && prior?.data?.status === 'confirmed')) {
     await notifyStaffActivity(data.status === 'cancelled' ? 'Подію скасовано' : 'Подію оновлено',
@@ -107,7 +107,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   const supabase = createAdminClient();
   const { data, error } = await supabase.from('event_bookings').delete().eq('id', params.id)
     .select('id,status,event_date').maybeSingle();
-  if (error) return NextResponse.json({ error: 'DB', message: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'DB', message: 'Не вдалося виконати запит. Спробуйте пізніше.' }, { status: 500 });
   if (data?.status === 'confirmed') {
     await notifyStaffActivity('Подію скасовано', 'events', 'event:' + data.id + ':delete', { day: data.event_date }).catch(() => {});
   }
