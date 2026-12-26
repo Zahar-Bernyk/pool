@@ -1,9 +1,9 @@
 /* Shared by the desk, standalone journal and the iOS WebView. Native styles
    can override the --j-* tokens and the existing direct-child selectors. */
 .shell,.center {
-  --j-bg:#f2f5fb;
+  --j-bg:#fff;
   --j-surface:#fff;
-  --j-soft:#f2f5fb;
+  --j-soft:#f4f6f9;
   --j-sub:#596579;
   --j-border:#e2e7f0;
   --j-line:#e9edf5;
@@ -30,14 +30,14 @@
 @media (prefers-color-scheme:dark) {
   .shell,.center {
     color-scheme:dark;
-    --j-bg:#0e1118;
-    --j-surface:#191e29;
-    --j-soft:#222938;
+    --j-bg:#000;
+    --j-surface:#111214;
+    --j-soft:#1e2024;
     --j-ink:#f6f8ff;
     --j-sub:#acb8cf;
-    --j-border:#303a4d;
+    --j-border:#2d3037;
     --j-line:#2b3446;
-    --j-overlay:#191e29ed;
+    --j-overlay:#111214ed;
     --j-pill:#f6f8ff;
     --j-on-pill:#111621;
     --j-accent:#90afff;
@@ -266,10 +266,7 @@
 /* Forms, record sheets and authentication */
 .center {display:grid;place-items:center;padding:20px}
 .login {width:min(100%,430px);padding:clamp(20px,5vw,32px);display:grid;gap:14px}
-.badge {
-  display:grid;place-items:center;width:50px;height:50px;border-radius:16px;
-  background:linear-gradient(140deg,#2348ed,#4386ff);color:white;
-}
+.badge {display:block;width:72px;height:72px;background:#000 url('/maietok-mark.png') center/cover no-repeat;border-radius:50%;box-shadow:0 0 0 1px #8992a73b}
 .login p {margin:0;color:var(--j-sub);line-height:1.5}
 .dialog {
   color:var(--j-ink);background:var(--j-surface);border:1px solid var(--j-border);

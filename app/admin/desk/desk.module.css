@@ -1,7 +1,7 @@
 .desk {
-  --paper:#f2f5fb; --surface:#fff; --ink:#111621; --soft:#eef2f9; --muted:#596579; --line:#e2e7f0;
+  --paper:#fff; --surface:#fff; --ink:#111621; --soft:#f3f5f8; --muted:#596579; --line:#e2e7f0;
   --green:#d1f5e8; --pine:#09604d; --orange:#ffe5d4; --rust:#974312;
-  --accent:#2d55eb; --tint:#e9efff; --glow:#dce9ff; --iris:#e8e6ff; --sidebar:#ffffffbf;
+  --accent:#2d55eb; --tint:#e9efff; --glow:#dce9ff; --iris:#f3f8ff; --sidebar:#ffffffbf;
   --rail:234px; --bar:82px; --foot:0px; --pad:clamp(24px,3.1vw,50px);
   --desk-height:calc(100dvh - var(--bar) - var(--foot));
   color-scheme:light; color:var(--ink); min-height:100dvh;
@@ -11,8 +11,8 @@
   letter-spacing:-.012em; -webkit-tap-highlight-color:transparent;
 }
 @media(prefers-color-scheme:dark){
-  .desk{color-scheme:dark; --paper:#0e1118; --surface:#191e29; --ink:#f6f8ff; --soft:#252c3c; --muted:#acb8cf; --line:#2d3547;
-    --accent:#9ab4ff; --tint:#263758; --glow:#132443; --iris:#201f39; --sidebar:#151a24dc;
+  .desk{color-scheme:dark; --paper:#000; --surface:#111214; --ink:#f6f8ff; --soft:#202125; --muted:#acb8cf; --line:#2d3037;
+    --accent:#9ab4ff; --tint:#263758; --glow:#0b2452; --iris:#080f22; --sidebar:#060709f0;
     --green:#153e36; --pine:#9ff0d2; --orange:#472c20; --rust:#ffbf90}
 }
 :where(.desk) :where(button,input,select,textarea){font:inherit;color:inherit}
@@ -31,7 +31,7 @@
 .navBody{display:flex;flex-direction:column;gap:22px;height:100%;padding:0 15px 12px;overflow:auto;overscroll-behavior:contain}
 .brand,.nav :is(button,a),.account,.header,.row,.refresh,.primary,.hotelName,.legend,.finding,.clear,.ask,.icon,.expand{display:flex;align-items:center}
 .brand{gap:11px;min-height:var(--bar);padding-left:9px}
-.brand>span{width:36px;height:36px;background:linear-gradient(140deg,#1635bd,#126aff 64%,#269cd3);border-radius:11px;display:grid;place-items:center;box-shadow:0 3px 8px #1d50ed20}
+.brand>span{width:43px;height:43px;flex:none;background:#000 url('/maietok-mark.png') center/cover no-repeat;border-radius:50%;box-shadow:0 0 0 1px #8992a73b}
 .brand strong{font-size:19px;font-weight:660;letter-spacing:-.045em}
 .nav,.account span{display:grid;gap:3px}
 .nav :is(button,a){gap:12px;width:100%;text-align:left;padding:0 15px;min-height:46px;font-size:15px;font-weight:510;border-radius:26px}
@@ -54,7 +54,7 @@
 .header .icon,.spacer,.bottom{display:none}
 .date{display:flex;align-items:center;gap:9px;margin-left:auto;color:var(--muted);font-size:14px}
 
-.desk .primary{border-radius:24px;gap:6px;background:#2853ed;color:white;box-shadow:0 3px 7px #224fe320;padding:0 18px 0 15px;height:44px;font-size:14px;font-weight:560}
+.desk .primary{border-radius:24px;gap:6px;background:linear-gradient(115deg,#1746de,#216ef7);color:white;box-shadow:0 3px 7px #224fe320;padding:0 18px 0 15px;height:44px;font-size:14px;font-weight:560}
 .desk .primary:hover,.desk .ask:hover{opacity:.81}
 .content{min-width:0}
 .message{padding:38px;text-align:center;color:var(--muted)}
@@ -66,7 +66,7 @@
 .refresh .icon{border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 .problem{background:var(--soft);padding:14px 18px;border-radius:14px;margin-bottom:14px!important}
 .problem button{font-weight:630;text-decoration:underline}
-.metrics>*,.rooms,.issues{border-radius:21px;border:1px solid var(--line);background:var(--surface);box-shadow:0 2px 6px #202d5804}
+.metrics>*,.rooms,.issues{border-radius:21px;border:1px solid var(--line);background:var(--surface);box-shadow:0 4px 16px #202d5807}
 .metrics{display:grid;grid-template-columns:minmax(277px,2fr) repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
 @media(min-width:1161px){
   .metrics[data-metrics="3"]{grid-template-columns:minmax(277px,1.7fr) repeat(3,minmax(0,1fr))}
@@ -77,9 +77,9 @@
 .metrics i{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;color:var(--accent);background:var(--tint)}
 .metrics i[data-focus=arrival]{color:var(--pine);background:var(--green)}
 .metrics i[data-focus=departure]{color:var(--rust);background:var(--orange)}
-.metrics i[data-focus=event]{background:#ede7ff;color:#7445ca}
+.metrics i[data-focus=event]{background:#e9f0ff;color:#254fda}
 @media(prefers-color-scheme:dark){
-  .metrics i[data-focus=event]{background:#372857;color:#cbb0ff}
+  .metrics i[data-focus=event]{background:#10274e;color:#a4bfff}
 }
 .metrics strong{font-size:clamp(32px,3.1vw,44px);font-weight:530;letter-spacing:-.055em;line-height:1.12}
 .metrics>button>svg{position:absolute;right:19px;bottom:24px;color:var(--muted)}

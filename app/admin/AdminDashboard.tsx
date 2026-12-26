@@ -59,7 +59,7 @@ const TABS: [Tab, string][] = [
   ['blocked', 'Блокування'],
   ['closures', 'Закриття днів'],
   ['logins', 'Журнал входів'],
-  ['reports', 'Звіти'],
+  ['reports', 'Звіт'],
 ];
 
 type HotelTab = 'overview' | 'bookings' | 'calendar' | 'closures' | 'reports' | 'history';
@@ -69,7 +69,7 @@ const HOTEL_TABS: [HotelTab, string][] = [
   ['calendar', 'Календар'],
   ['closures', 'Закриття номерів'],
   ['history', 'Архів'],
-  ['reports', 'Звіти'],
+  ['reports', 'Звіт'],
 ];
 
 function SectionTabs<T extends string>({ tabs, value, onChange }: {
@@ -126,7 +126,8 @@ function fmtDateTime(iso: string) {
   return staffDate.format(new Date(iso));
 }
 
-export default function AdminDashboard({ section }: {
+export default function AdminDashboard({ section, onReport }: {
+  onReport: () => void;
   email: string;
   section: 'pool' | 'hotel' | 'vacancies';
 }) {
@@ -134,7 +135,6 @@ export default function AdminDashboard({ section }: {
 
   const [tab, setTab] = useState<Tab>('dashboard');
   const [applications, setApplications] = useState<JobApplication[]>([]);
-  const [reportsUnlocked, setReportsUnlocked] = useState(false);
   const [bookFilter, setBookFilter] = useState<'today' | 'upcoming' | 'all'>('upcoming');
   const [bookSearch, setBookSearch] = useState('');
   const [histSearch, setHistSearch] = useState('');
@@ -356,7 +356,6 @@ export default function AdminDashboard({ section }: {
 
   // ── Статистика ────────────────────────────────────────────────────────
   const todayB = active.filter((b) => b.date === today);
-  const revToday = sumAmount(todayB);
   const occupied = new Set<number>();
   todayB.forEach((b) => b.spots.forEach((s) => occupied.add(s)));
 
@@ -364,18 +363,18 @@ export default function AdminDashboard({ section }: {
     {
       label: 'Бронювань сьогодні',
       value: String(todayB.length),
-      sub: `${todayB.reduce((a, b) => a + b.adults + b.children, 0)} гостей`,
+      sub: 'басейн',
       subColor: 'var(--muted)',
     },
-    { label: 'Дохід сьогодні', value: `${revToday} ₴`, sub: 'активні', subColor: 'var(--bookedText)' },
+    { label: 'Гості', value: String(todayB.reduce((n, b) => n + b.adults + b.children, 0)), sub: 'на сьогодні', subColor: 'var(--muted)' },
     { label: 'Зайнятість', value: `${occupied.size}/${TOTAL_SPOTS}`, sub: 'шезлонгів сьогодні', subColor: 'var(--muted)' },
   ];
 
-  // ── Дохід за 7 днів ───────────────────────────────────────────────────
+  // ── Бронювання за 7 днів ───────────────────────────────────────────────────
   const days7 = [];
   for (let i = 6; i >= 0; i--) {
     const ds = addDays(today, -i);
-    const r = sumAmount(active.filter((b) => b.date === ds));
+    const r = active.filter((b) => b.date === ds).length;
     days7.push({ ds, r });
   }
   const maxR = Math.max(1, ...days7.map((d) => d.r));
@@ -655,7 +654,7 @@ export default function AdminDashboard({ section }: {
             </a>
           </div>
         )}
-        {section === 'pool' && <SectionTabs tabs={TABS} value={tab} onChange={setTab} />}
+        {section === 'pool' && <SectionTabs tabs={TABS} value={tab} onChange={id => id === 'reports' ? onReport() : setTab(id)} />}
 
         {loading ? (
           <div role="status" className={styles.empty}>Завантаження…</div>
@@ -670,8 +669,7 @@ export default function AdminDashboard({ section }: {
           <HotelSection
             roomBookings={roomBookings}
             onToast={show}
-            reportsUnlocked={reportsUnlocked}
-            onUnlockReports={() => setReportsUnlocked(true)}
+            onReport={onReport}
             onChanged={reload}
           />
         ) : (
@@ -691,18 +689,18 @@ export default function AdminDashboard({ section }: {
 
                 <div className={styles.overview}>
                   <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, padding: 22 }}>
-                    <div style={{ ...eyebrow, letterSpacing: 1.5, marginBottom: 18 }}>Дохід за останні 7 днів</div>
+                    <div style={{ ...eyebrow, letterSpacing: 1.5, marginBottom: 18 }}>Бронювання за останні 7 днів</div>
                     <div className={styles.chart}>
                       {days7.map((d) => {
                         const dt = new Date(d.ds + 'T00:00:00');
                         return (
-                          <div key={d.ds} title={fmtDate(d.ds) + ' · ' + d.r + ' ₴'}>
+                          <div key={d.ds} title={fmtDate(d.ds) + ' · Бронювань ' + d.r}>
                             <span style={{ fontSize: 11, color: 'var(--muted)' }}>{d.r ? d.r : ''}</span>
                             <div
                               style={{
                                 width: '100%',
                                 height: Math.max(4, Math.round((d.r / maxR) * 130)),
-                                background: d.r ? 'var(--ink)' : 'var(--line)',
+                                background: d.r ? 'linear-gradient(#669aff, #2354e5)' : 'var(--line)',
                                 borderRadius: '6px 6px 0 0',
                               }}
                             />
@@ -718,7 +716,7 @@ export default function AdminDashboard({ section }: {
                     {recent.map((b) => (
                       <button key={b.id} className={styles.recent} onClick={() => setDetailBooking(b)}>
                         <span><strong>{b.name}</strong><small>{fmtDate(b.date)} · місць {b.spots.length}</small></span>
-                        <span>{b.amount} ₴</span>
+                        <span>{b.paid ? 'Оплачено' : 'До оплати'}</span>
                       </button>
                     ))}
                   </div>
@@ -1083,21 +1081,8 @@ export default function AdminDashboard({ section }: {
               </div>
             )}
 
-            {/* ─── Звіти (під окремим паролем) ─────────────────────────── */}
             {tab === 'scan' && <div className={styles.scanner}><Scanner onToast={show} /></div>}
 
-            {tab === 'reports' && (
-              <div style={{ animation: 'fadeUp .4s ease' }}>
-                {reportsUnlocked ? (
-                  <RevenueReport
-                    title="Звіт · Басейн"
-                    items={bookings.map((b) => ({ amount: b.amount || 0, dateKey: b.date }))}
-                  />
-                ) : (
-                  <ReportsGate onUnlock={() => setReportsUnlocked(true)} />
-                )}
-              </div>
-            )}
           </>
         )}
       </div>
@@ -2083,122 +2068,15 @@ function VacanciesSection({
   );
 }
 
-// ── Розділ «Звіти»: доступ під окремим паролем + зведення доходу ──────────
-function ReportsGate({ onUnlock }: { onUnlock: () => void }) {
-  const [pw, setPw] = useState('');
-  const [err, setErr] = useState('');
-  const [busy,setBusy] = useState(false);
-  const submit = async () => {
-    if(busy||!pw)return;
-    setBusy(true);
-    try {
-      const res=await fetch('/api/reports/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
-      if(res.ok&&(await res.json()).ok===true)onUnlock();
-      else setErr(res.status===429?'Зачекайте хвилину перед новою спробою.':res.status===403?'Невірний пароль.':'Перевірте доступ до панелі.');
-    } catch {setErr('Спробуйте ще раз.');}
-    finally {setBusy(false);}
-  };
-  return (
-    <div style={{ maxWidth: 380, margin: '48px auto', textAlign: 'center', animation: 'fadeUp .4s ease' }}>
-      <div style={{ fontSize: 21, fontWeight: 600, marginBottom: 6 }}>Розділ «Звіти»</div>
-      <p style={{ fontSize: 14, color: 'var(--muted)', marginBottom: 20 }}>Доступ до фінансових звітів захищено окремим паролем.</p>
-      <input
-        type="password"
-        value={pw}
-        onChange={(e) => {
-          setPw(e.target.value);
-          setErr('');
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') submit();
-        }}
-        placeholder="Пароль"
-        style={{ ...fieldStyle, textAlign: 'center', letterSpacing: 2 }}
-        autoFocus
-      />
-      {err && <div style={{ color: 'var(--dangerText)', fontSize: 13, marginTop: 8 }} role="alert">{err}</div>}
-      <button disabled={busy||!pw} onClick={submit} style={{ ...primaryBtnFull, marginTop: 14 }}>
-        Відкрити
-      </button>
-    </div>
-  );
-}
-
-function RevenueReport({ title, items }: { title: string; items: { amount: number; dateKey: string }[] }) {
-  const now = new Date(todayKyiv() + 'T12:00:00');
-  const curYear = now.getFullYear();
-  const curMonthKey = `${curYear}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-
-  const total = items.reduce((s, b) => s + b.amount, 0);
-  const thisYear = items.filter((b) => b.dateKey.slice(0, 4) === String(curYear)).reduce((s, b) => s + b.amount, 0);
-  const thisMonth = items.filter((b) => b.dateKey.slice(0, 7) === curMonthKey).reduce((s, b) => s + b.amount, 0);
-
-  const rows = MONTHS_FULL.map((name, i) => {
-    const mk = `${curYear}-${String(i + 1).padStart(2, '0')}`;
-    const mItems = items.filter((b) => b.dateKey.slice(0, 7) === mk);
-    return { name, sum: mItems.reduce((s, b) => s + b.amount, 0), count: mItems.length };
-  }).filter((r) => r.count > 0);
-
-  const cardStyle = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, padding: 20 } as const;
-
-  return (
-    <div style={{ animation: 'fadeUp .4s ease' }}>
-      <h2 style={{ fontSize: 21, fontWeight: 600, margin: '0 0 16px' }}>{title}</h2>
-      <div className={styles.stats}>
-        <div style={cardStyle}>
-          <div style={{ ...eyebrow, letterSpacing: 1.5 }}>Цей місяць</div>
-          <div style={{ fontSize: 32, fontWeight: 600, marginTop: 6 }}>{thisMonth} ₴</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ ...eyebrow, letterSpacing: 1.5 }}>Цей рік</div>
-          <div style={{ fontSize: 32, fontWeight: 600, marginTop: 6 }}>{thisYear} ₴</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ ...eyebrow, letterSpacing: 1.5 }}>За весь час</div>
-          <div style={{ fontSize: 32, fontWeight: 600, marginTop: 6 }}>{total} ₴</div>
-        </div>
-      </div>
-
-      <h3 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 12px' }}>По місяцях · {curYear}</h3>
-      {rows.length === 0 ? (
-        <div style={{ color: 'var(--muted)', padding: '20px 0' }}>Даних за цей рік ще немає.</div>
-      ) : (
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, overflow: 'hidden' }}>
-          {rows.map((r, idx) => (
-            <div
-              key={r.name}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '14px 20px',
-                borderTop: idx === 0 ? 'none' : '1px solid var(--line)',
-              }}
-            >
-              <span style={{ fontWeight: 500 }}>{r.name}</span>
-              <span style={{ display: 'flex', gap: 16, alignItems: 'baseline' }}>
-                <span style={{ fontSize: 13, color: 'var(--muted)' }}>{r.count} бронювань</span>
-                <span style={{ fontSize: 18, fontWeight: 600 }}>{r.sum} ₴</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function HotelSection({
   roomBookings,
   onToast,
-  reportsUnlocked,
-  onUnlockReports,
+  onReport,
   onChanged,
 }: {
   roomBookings: RoomBooking[];
   onToast: (m: string) => void;
-  reportsUnlocked: boolean;
-  onUnlockReports: () => void;
+  onReport: () => void;
   onChanged: () => void;
 }) {
   const [hotelTab, setHotelTab] = useState<HotelTab>('overview');
@@ -2354,7 +2232,7 @@ function HotelSection({
 
   return (
     <div>
-      <SectionTabs tabs={HOTEL_TABS} value={hotelTab} onChange={setHotelTab} />
+      <SectionTabs tabs={HOTEL_TABS} value={hotelTab} onChange={id => id === 'reports' ? onReport() : setHotelTab(id)} />
 
       {hotelTab === 'overview' && (
         <div style={{ animation: 'fadeUp .3s ease' }}>
@@ -2388,19 +2266,6 @@ function HotelSection({
       {hotelTab === 'history' && <HotelBookings roomBookings={roomBookings} onSelect={setDetailRB} mode="history" />}
 
       {hotelTab === 'closures' && <div className={styles.closures}><Closures kind="rooms" onToast={onToast} onChanged={loadRoomClosures} /></div>}
-
-      {hotelTab === 'reports' && (
-        <div style={{ animation: 'fadeUp .4s ease' }}>
-          {reportsUnlocked ? (
-            <RevenueReport
-              title="Звіт · Готель"
-              items={roomBookings.map((b) => ({ amount: b.amount || 0, dateKey: b.check_in }))}
-            />
-          ) : (
-            <ReportsGate onUnlock={onUnlockReports} />
-          )}
-        </div>
-      )}
 
       {hotelTab === 'calendar' && closureState === 'loading' && (
         <div className={styles.empty} role="status">Завантажуємо календар…</div>

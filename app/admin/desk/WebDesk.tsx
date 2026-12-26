@@ -12,8 +12,9 @@ import {Icon} from './Icon';
 import css from './desk.module.css';
 
 const AdminDashboard=lazy(()=>import('../AdminDashboard'));
-const captions={home:'Головна',journal:'Журнал',calendar:'Шахматка',chat:'AI-чат',pool:'Басейн',hotel:'Готель онлайн',vacancies:'Вакансії'};
-const tools=['pool','hotel','vacancies'] as const;
+const PaymentReport=lazy(()=>import('./PaymentReport'));
+const captions={home:'Головна',journal:'Журнал',calendar:'Шахматка',chat:'AI-чат',pool:'Басейн',hotel:'Готель онлайн',report:'Звіт',vacancies:'Вакансії'};
+const tools=['pool','hotel','report','vacancies'] as const;
 const primary=['home','journal','calendar','chat'] as const;
 type View=keyof typeof captions;
 type Props={name:string;email:string;role:'superadmin'|'admin'|null;site:'admin'|'reservations';
@@ -147,15 +148,12 @@ function Workspace({name,email,role,site,initialView,initialDay,initialHotel,aiE
   const tab=(key:View)=><button type="button" key={key} onClick={()=>go(key)} aria-current={key===view?'page':undefined}>
     <Icon name={key}/><span>{captions[key]}</span></button>;
   const navigation=(small:boolean)=><div className={css.navBody}>
-    <div className={css.brand}><span aria-hidden="true"><svg width="25" height="25" viewBox="0 0 32 32" fill="none">
-      <path fill="#fff" d="M2 27V5h5l9 10 9-10h5v22h-5V13L16 23 7 13v14z"/>
-      <path fill="#a7d9ff" d="m2 5 5 8v14H2zm14 10 9-10h5L16 23z"/>
-    </svg></span><strong>PMaietok</strong>{small&&<button className={css.icon} aria-label="Закрити меню" onClick={()=>menu.current?.close()}><Icon name="close"/></button>}</div>
+    <div className={css.brand}><span aria-hidden="true"/><strong>PMaietok</strong>{small&&<button className={css.icon} aria-label="Закрити меню" onClick={()=>menu.current?.close()}><Icon name="close"/></button>}</div>
     <nav aria-label="Робочі розділи" className={css.nav}>
       {sections.map(tab)}
       {!role&&<a href={'https://'+journalHost}><Icon name="journal"/>Журнал і шахматка<Icon name="open" size={15}/></a>}
       <h2>Робота зі зміною</h2>
-      {tools.slice(0,2).map(k=>main?tab(k):<a key={k} href={'https://pidgoretskyymaietok.com/admin?view='+k}><Icon name={k}/>{captions[k]}<Icon name="open" size={15}/></a>)}
+      {tools.slice(0,3).map(k=>main?tab(k):<a key={k} href={'https://pidgoretskyymaietok.com/admin?view='+k}><Icon name={k}/>{captions[k]}<Icon name="open" size={15}/></a>)}
       <a href={events}><Icon name="events"/>Події<Icon name="open" size={15}/></a>
       {main&&tab('vacancies')}
     </nav>
@@ -190,8 +188,11 @@ function Workspace({name,email,role,site,initialView,initialDay,initialHotel,aiE
             initialNew={board.create} initialCheckout={board.checkout} onContextChange={syncBoard} onChat={edit?()=>go('chat'):undefined}/>
         </div>}
         {view==='chat'&&edit&&<DeskChat hotel={context.hotel} day={context.day} onCalendar={calendar} onContextChange={sync} aiEnabled={aiEnabled} historyRef={chatHistory}/>}
+        {main&&view==='report'&&<Suspense fallback={<p className={css.message} role="status">Відкриваємо звіт…</p>}>
+          <PaymentReport/>
+        </Suspense>}
         {main&&(view==='pool'||view==='hotel'||view==='vacancies')&&<Suspense key={view} fallback={<p className={css.message} role="status">Завантажуємо…</p>}>
-          <AdminDashboard section={view} email={email}/>
+          <AdminDashboard section={view} email={email} onReport={()=>go('report')}/>
         </Suspense>}
       </div>
     </div>

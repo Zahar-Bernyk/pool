@@ -1,5 +1,5 @@
 .shell {
-  --paper: #f2f5fb;
+  --paper: #fff;
   --surface: #fff;
   --soft: #f6f8fc;
   --ink: #111621;
@@ -28,12 +28,12 @@
 @media (prefers-color-scheme: dark) {
   .shell {
     color-scheme: dark;
-    --paper: #0e1118;
-    --surface: #191e29;
-    --soft: #21293a;
+    --paper: #000;
+    --surface: #111214;
+    --soft: #1e2024;
     --ink: #f3f6ff;
     --muted: #b2bfd5;
-    --line: #303a4d;
+    --line: #2d3037;
     --blue: #90afff;
     --accent: #90afff;
     --tint: #23365e;
@@ -59,12 +59,7 @@
 .toolbar { max-width: 1800px; margin: 0 auto 17px; }
 .brand, .chatTitle, .account, .actions, .month, .legend, .tabs { display: flex; align-items: center; gap: 8px; }
 .brand { gap: 15px; }
-.brandMark {
-  display: grid; flex: 0 0 auto; width: 43px; height: 43px;
-  place-content: center; grid-template-columns: repeat(2, 5px); gap: 4px;
-  border: 1px solid var(--line); border-radius: 14px; background: var(--soft);
-}
-.brandMark i { display: block; width: 5px; height: 5px; border-radius: 1.5px; background: var(--ink); }
+.brandMark {flex:none;width:46px;height:46px;background:#000 url('/maietok-mark.png') center/cover no-repeat;border-radius:50%;box-shadow:0 0 0 1px #8992a73b}
 .account { gap: 10px; color: var(--muted); font-size: 12px; }
 .account span { max-width: 180px; overflow-wrap: anywhere; }
 .actions { flex-wrap: wrap; }
@@ -260,7 +255,7 @@
 .entry .actions { margin-top: 5px; }
 .login { display: grid; place-items: center; }
 .loginCard { width: min(455px, 100%); padding: clamp(24px, 5vw, 40px); border: 1px solid var(--line); border-radius: 21px; background: var(--surface); }
-.loginCard .brandMark { margin-bottom: 20px; }
+.loginCard .brandMark { width:72px;height:72px;margin-bottom:20px }
 .loginCard h1 { margin-bottom: 12px; font-size: clamp(31px, 6vw, 44px); }
 .loginCard form { margin-top: 24px; }
 .loginCard .primary { margin-top: 4px; }
@@ -313,7 +308,7 @@
   .brand { gap: 9px; min-width: 0; }
   .brand h1 { font-size: clamp(20px, 6.2vw, 38px); overflow-wrap: anywhere; }
   .brand .eyebrow { margin-bottom: 4px !important; font-size: 9px; }
-  .brandMark { width: 34px; height: 34px; border-radius: 10px; }
+  .brandMark { width: 38px; height: 38px; }
   .account span { display: none; }
   .account button { min-height: 44px; padding-inline: 8px; }
   .toolbar { gap: 8px; margin-bottom: 8px; }
