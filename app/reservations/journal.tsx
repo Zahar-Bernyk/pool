@@ -38,7 +38,7 @@ export function JournalLogin({logoutOnly=false}:{logoutOnly?:boolean}) {
   }
   if(logoutOnly)return <button className={css.ghost} onClick={()=>signOut().catch(e=>setError(errorText(e)))}>{error||'Вийти'}</button>;
   return <main className={css.center}><section className={css.login}>
-    <span className={css.badge} aria-hidden="true"><svg width="30" height="30" viewBox="0 0 32 32" fill="none"><path d="M4 25V7h1.4L16 21 26.6 7H28v18" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
+    <span className={css.badge} aria-hidden="true"/>
     <p className={css.eyebrow}>Підгорецький Маєток · Опал</p>
     <h1>Електронний журнал</h1><p>Робочий простір для команди. Увійдіть під своїм обліковим записом співробітника.</p>
     <form onSubmit={submit}><label>Робоча пошта або логін<input name='email' required autoComplete='username' autoCapitalize='none' maxLength={254}/></label>

@@ -106,7 +106,6 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   const [turns, setTurns] = useState<Turn[]>(initial?.turns ?? []);
   // Restore the same list height before applying the saved scroll position.
   const [expandedRooms, setExpandedRooms] = useState<string[]>(initial?.expandedRooms ?? []);
-  const [starter, setStarter] = useState(0);
   const [text, setText] = useState(initial?.text ?? '');
   const [photo, setPhoto] = useState('');
   const [group, setGroup] = useState(initial?.group ?? false);
@@ -203,7 +202,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
   function reset() {
     if (locked || ((text || photo) && !window.confirm('Прибрати ненадіслане повідомлення?'))) return false;
     if (historyRef) historyRef.current = null;
-    setExpandedRooms([]); setStarter(value => value + 1);
+    setExpandedRooms([]);
     setTurns([]); setText(''); setError(''); setPhoto(''); setGroup(false); setMenuOpen(false);
     return true;
   }
@@ -228,16 +227,17 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
     }
   }
 
-  function send(raw: string) {
+  function send(raw: string, target = day) {
     const prompt = raw.trim();
     const {min, limit} = requestMode(prompt, journal, !!photo, group);
     if (!aiEnabled || busy || draft || prompt.length < min || prompt.length > limit) return;
+    if (!journal && target !== day) onContextChange(hotel, target);
     setText(raw);
     void run('ask', async signal => {
-      const answer = await askChat({hotel, day, journal, prompt, group, photo, signal, previous: last?.day === day ? last.previous : undefined});
+      const answer = await askChat({hotel, day: target, journal, prompt, group, photo, signal, previous: last?.day === target ? last.previous : undefined});
       if (signal.aborted) return;
       const sent = [photo && 'Фото списку', prompt].filter(Boolean).join('\n');
-      setTurns(old => [...old, { ...answer, id: crypto.randomUUID(), prompt: sent, day }]);
+      setTurns(old => [...old, { ...answer, id: crypto.randomUUID(), prompt: sent, day: target }]);
       setText(''); setPhoto(''); setGroup(false);
     });
   }
@@ -312,8 +312,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
     <div className={css.thread} ref={thread} role="log" aria-label="Повідомлення" onScroll={event => {
       if (turns.length && historyRef?.current?.hotel === hotel) historyRef.current.scrollTop = event.currentTarget.scrollTop;
     }}>
-      {welcome && <ChatStarterDeck key={(journal ? 'journal' : hotel) + starter} day={day} journal={journal} disabled={locked} composing={!showStarter}
-        onDayChange={value => onContextChange(hotel, value)} onAsk={send}/>}
+      {showStarter && <ChatStarterDeck journal={journal} disabled={locked} onAsk={send}/>}
       {!turns.length && busy !== 'ask' && !recording && (photo || group) && <div className={css.empty}>
         <span className={css.importMark}><Icon name={photo ? 'photo' : 'people'} size={27}/></span>
         <h2>Групове бронювання</h2>
@@ -393,7 +392,7 @@ function Conversation({hotel, day, onCalendar, onContextChange, aiEnabled, histo
             </button>}
           </form>
           {tooLong ? <small role="alert">Забагато тексту. Скоротіть до {mode.limit} символів або поділіть на частини.</small> :
-            <small>{photo ? 'Надсилайте лише список гостей без документів і платіжних даних.' :
+            !showStarter && <small>{photo ? 'Надсилайте лише список гостей без документів і платіжних даних.' :
               journal ? 'Зведення містить лише загальні показники.' : 'Зміни лише після підтвердження.'}</small>}
         </>}
     </footer>
