@@ -9,11 +9,7 @@ export default function LoginPage() {
   return (
     <main className={styles.page}>
       <section className={styles.panel}>
-        <div className={styles.mark} aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="40" height="40" fill="none">
-            <path d="M4 25V7h1.4L16 21 26.6 7H28v18" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
+        <div className={styles.mark} aria-hidden="true"/>
         <h1>Підгорецький Маєток</h1>
         <p>Вхід для персоналу</p>
         <Suspense fallback={<p>Завантаження…</p>}>

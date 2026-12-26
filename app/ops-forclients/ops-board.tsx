@@ -29,7 +29,7 @@ export function OpsLogin({configured}:{configured:boolean}) {
   }
   return <main className={`${css.shell} ${css.login}`}>
     <section className={css.loginCard}>
-      <div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div>
+      <div className={css.brandMark} aria-hidden="true"/>
       <p className={css.eyebrow}>Підгорецький Маєток · Опал</p><h1>{bookingBoardTitle}</h1>
       <p className={css.muted}>Введіть ім’я, прізвище та PIN, щоб відкрити внутрішній календар.</p>
       <form className={css.form} onSubmit={signIn}>
@@ -669,7 +669,7 @@ export function OpsBoard({displayName,canEdit,journalMode=false,embedded=false,w
 
   return <Wrapper data-locked={locked||undefined} className={`${css.shell} ${compact?css.compactChrome:''} ${embedded||workspace?css.embedded:''} ${workspace?css.desk:''}`}>
     {!embedded&&!workspace&&<header className={css.top}>
-      <div className={css.brand}><div className={css.brandMark} aria-hidden="true"><i/><i/><i/><i/></div><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
+      <div className={css.brand}><div className={css.brandMark} aria-hidden="true"/><div><p className={css.eyebrow}>Внутрішній календар</p><h1>{bookingBoardTitle}</h1></div></div>
       <div className={css.account}><span>{displayName}</span>{journalMode?<a className={css.ghost} href='/reservations'>До журналу</a>:<button className={css.ghost} onClick={signOut} disabled={signingOut}>Вийти</button>}</div>
     </header>}
     {signOutError&&<p className={css.error} role="alert">{signOutError}</p>}
